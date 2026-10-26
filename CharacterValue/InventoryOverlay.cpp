@@ -422,7 +422,9 @@ namespace InventoryOverlay {
             if (TopRoot && Left + Width > TopRoot->rect.right) Left = static_cast<int16_t>(TopRoot->rect.right - Width);
             if (TopRoot && Top + Height > TopRoot->rect.bottom) Top = static_cast<int16_t>(Context.mouseY - Height - 4);
             if (TopHint->rect.left != Left || TopHint->rect.top != Top) TopHint->rect = {Left, Top, static_cast<int16_t>(Left + Width), static_cast<int16_t>(Top + Height)};
-            if (!TopHint->isVisible) {
+            const TLBSWidgetList* Siblings = TopHint->parent ? TopHint->parent->childrenList : nullptr;
+            const bool Covered = Siblings && Siblings->count && Siblings->list[Siblings->count - 1] != TopHint;
+            if (!TopHint->isVisible || Covered) {
                 Show(TopHint, true);
                 TopHint->BubbleUp();
             }
