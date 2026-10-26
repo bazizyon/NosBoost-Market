@@ -114,6 +114,7 @@ namespace ItemEditor {
         TEWLabel* GrandName = nullptr;
         TEWLabel* GrandValue = nullptr;
         int TotalsFrame = 0;
+        bool CountUnsellable = false, CountCostumes = false;
         std::wstring TotalTexts[2 * TotalRows + 1];
         TEWGraphicButtonWidget* TotalHovers[TotalRows]{};
         TEWGraphicButtonWidget* GrandHover = nullptr;
@@ -643,6 +644,13 @@ namespace ItemEditor {
             return true;
         }
 
+
+        void __cdecl OnCountChanged(void*) {
+            ValueRules::SetValueUnsellable(CountUnsellable);
+            ValueRules::SetValueCostumes(CountCostumes);
+            TotalsFrame = 0;
+        }
+
         void BuildTotalsPage(TLBSWidget* Page) {
             constexpr int16_t ValueWidth = 110;
             AddBlueButton(Page, Pad, PageTabsTop + PageShift + 4, 70, L"Back", &OnPageTab,
@@ -667,6 +675,23 @@ namespace ItemEditor {
                 if (TEWLabel* Label = AddLabel(Page, Pad, Y, ContentWidth, 1, Line)) Label->textColor = HintColor;
                 Y += 16;
             }
+            CountUnsellable = ValueRules::ValueUnsellable();
+            CountCostumes = ValueRules::ValueCostumes();
+            const struct {
+                const wchar_t* Text;
+                bool* Value;
+            } Boxes[] = {
+                {L"Value items that can't be sold too", &CountUnsellable},
+                {L"Value costumes", &CountCostumes},
+            };
+            Y = static_cast<int16_t>(Y + 10);
+            for (const auto& Box : Boxes) {
+                if (TLBSWidget* Check = WidgetKit::CreateLabeledCheckbox(Host, Pad, Y, Box.Text, ContentWidth - 19, Box.Value, &OnCountChanged)) {
+                    Attach(Page, Check);
+                }
+                Y = static_cast<int16_t>(Y + 24);
+            }
+
         }
 
         void SetTotal(TEWLabel* Label, std::wstring& Shown, const std::wstring& Text, const Color& TextColor) {

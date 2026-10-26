@@ -16,6 +16,25 @@ namespace ItemCatalog {
         constexpr uint32_t RecordVnum = 0x30;
         constexpr uint32_t RecordName = 0x38;
         constexpr uint32_t RecordIcon = 0x4A;
+        constexpr uint32_t RecordNoSale = 0x3D, RecordLimited = 0x59;
+        constexpr uint32_t RecordMountMark = 0x56, RecordInventory = 0x5C, RecordType = 0x5E, RecordSlot = 0x62;
+        constexpr int16_t MountMark = 1000;
+        constexpr uint8_t MainInventory = 1, EquipmentInventory = 0;
+        constexpr uint8_t SpecialType = 4, FashionType = 2, JewelType = 3;
+        constexpr int16_t SpecialistSlot = 12, FairySlot = 10, FirstCostumeSlot = 13, LastCostumeSlot = 16;
+
+        Item::Kind KindOf(const uint8_t* Record) {
+            int16_t Mark = 0, Slot = 0;
+            std::memcpy(&Mark, Record + RecordMountMark, sizeof(Mark));
+            std::memcpy(&Slot, Record + RecordSlot, sizeof(Slot));
+            const uint8_t Inventory = Record[RecordInventory], Type = Record[RecordType];
+            if (Inventory == MainInventory && Type == SpecialType && Mark == MountMark) return Item::Kind::Vehicle;
+            if (Inventory != EquipmentInventory) return Item::Kind::Other;
+            if (Type == SpecialType && Slot == SpecialistSlot) return Item::Kind::Specialist;
+            if (Type == JewelType && Slot == FairySlot) return Item::Kind::Fairy;
+            if (Type == FashionType && Slot >= FirstCostumeSlot && Slot <= LastCostumeSlot) return Item::Kind::Costume;
+            return Item::Kind::Other;
+        }
         constexpr int MaxItems = 100000;
 
         std::vector<Item> Items;
@@ -125,9 +144,12 @@ namespace ItemCatalog {
         }
 
         bool ReadRecord(const uint8_t* Record, Item& Out) {
-            if (!Readable(Record, RecordIcon + 2)) return false;
+            if (!Readable(Record, RecordSlot + 2)) return false;
             Out.Vnum = static_cast<int>(Dword(Record + RecordVnum));
             Out.Record = reinterpret_cast<uintptr_t>(Record);
+            Out.NoSale = Record[RecordNoSale] != 0;
+            Out.Limited = Record[RecordLimited] != 0;
+            Out.Type = KindOf(Record);
             int16_t Icon;
             std::memcpy(&Icon, Record + RecordIcon, sizeof(Icon));
             Out.Icon = Icon;

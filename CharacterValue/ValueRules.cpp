@@ -53,6 +53,16 @@ namespace ValueRules {
         bool RulesLoaded = false;
         uint32_t SeenMarket = UINT32_MAX;
         uint32_t CurrentRevision = 0;
+        bool Unsellable = false, Costumes = false;
+
+        void LoadValueSettings() {
+            static bool Loaded = false;
+            if (Loaded) return;
+            Loaded = true;
+            const auto Path = (Paths::DataDir() / L"Settings.ini").wstring();
+            Unsellable = GetPrivateProfileIntW(L"Value", L"Unsellable", 0, Path.c_str()) != 0;
+            Costumes = GetPrivateProfileIntW(L"Value", L"Costumes", 0, Path.c_str()) != 0;
+        }
 
         std::filesystem::path RulesPath() { return Paths::DataDir() / L"rules.txt"; }
         std::filesystem::path AmountsPath() { return Paths::DataDir() / L"amounts.txt"; }
@@ -400,7 +410,42 @@ namespace ValueRules {
         return Result;
     }
 
+    bool ValueUnsellable() {
+        LoadValueSettings();
+        return Unsellable;
+    }
+
+    void SetValueUnsellable(const bool Value) {
+        Unsellable = Value;
+        WritePrivateProfileStringW(L"Value", L"Unsellable", Value ? L"1" : L"0", (Paths::DataDir() / L"Settings.ini").c_str());
+        CurrentRevision++;
+    }
+
+    bool ValueCostumes() {
+        LoadValueSettings();
+        return Costumes;
+    }
+
+    void SetValueCostumes(const bool Value) {
+        Costumes = Value;
+        WritePrivateProfileStringW(L"Value", L"Costumes", Value ? L"1" : L"0", (Paths::DataDir() / L"Settings.ini").c_str());
+        CurrentRevision++;
+    }
+
+    bool Counted(const int Vnum, const bool Limited) {
+        if (!IsValued(Vnum)) return false;
+        const ItemCatalog::Item* Item = ItemCatalog::Find(Vnum);
+        if (!Item) return true;
+        using Kind = ItemCatalog::Item::Kind;
+        if (Item->Type == Kind::Costume) return ValueCostumes();
+        if (Limited) return ValueUnsellable();
+        if (!Item->NoSale || ValueUnsellable()) return true;
+        if (Item->Limited) return false;
+        return Item->Type == Kind::Vehicle || Item->Type == Kind::Specialist || Item->Type == Kind::Fairy;
+    }
+
     std::optional<int64_t> UnitValue(const int Vnum) {
+        if (!Counted(Vnum)) return std::nullopt;
         const auto Found = Find(Vnum);
         return Found ? std::optional<int64_t>(Found->UnitValue) : std::nullopt;
     }

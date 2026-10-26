@@ -60,6 +60,8 @@ namespace InventoryOverlay {
         constexpr size_t ItemDefinition = 0x08;
         constexpr size_t ItemAmount = 0x20;
         constexpr size_t ItemKind = 0x1C;
+        constexpr size_t ItemFlags = 0x3C;
+        constexpr uint8_t LimitedFlag = 0x01;
         constexpr uint8_t EquipmentKind = 0;
         constexpr uint32_t MaxAmount = 9999;
         constexpr size_t DefinitionVnum = 0x30;
@@ -166,6 +168,7 @@ namespace InventoryOverlay {
         struct ItemStack {
             int Vnum = 0;
             int Amount = 0;
+            bool Limited = false;
         };
 
         bool ReadItem(const uintptr_t Item, const int OnTab, ItemStack& Out) {
@@ -176,11 +179,14 @@ namespace InventoryOverlay {
             if (!Read(Definition + DefinitionVnum, Vnum) || !Read(Item + ItemKind, Kind)) return false;
             if (OnTab != EquipmentTab && Kind != EquipmentKind && !Read(Item + ItemAmount, Amount)) return false;
             if (Amount > MaxAmount) Amount = 1;
-            Out = {static_cast<int>(Vnum), static_cast<int>(Amount)};
+            uint8_t Flags = 0;
+            Read(Item + ItemFlags, Flags);
+            Out = {static_cast<int>(Vnum), static_cast<int>(Amount), (Flags & LimitedFlag) != 0};
             return Vnum != 0 && Amount != 0;
         }
 
         std::optional<int64_t> StackValue(const ItemStack& Stack) {
+            if (!ValueRules::Counted(Stack.Vnum, Stack.Limited)) return std::nullopt;
             const auto Unit = ValueRules::UnitValue(Stack.Vnum);
             if (!Unit) return std::nullopt;
             return *Unit * Stack.Amount;
@@ -559,7 +565,8 @@ namespace InventoryOverlay {
                 if (!Label) continue;
                 const TNTIconWidget* Icon = State.Icons[i];
                 ItemStack Stack;
-                const bool HasItem = PriceView && Icon && OnShownPage(Icon, State.Window) && ReadItem(reinterpret_cast<uintptr_t>(Icon->image), OnTab, Stack);
+                const bool HasItem = PriceView && Icon && OnShownPage(Icon, State.Window) && ReadItem(reinterpret_cast<uintptr_t>(Icon->image), OnTab, Stack) &&
+                                     ValueRules::Counted(Stack.Vnum, Stack.Limited);
                 if (HasItem) {
                     const auto Value = StackValue(Stack);
                     SetText(Label, State.SlotTexts[i], Value ? Compact(*Value) : std::wstring(NoValue));

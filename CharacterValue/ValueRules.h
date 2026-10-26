@@ -39,6 +39,12 @@ namespace ValueRules {
     bool IsRandomConversion(int Vnum);
     void SetRandomConversion(int Vnum, bool Random);
 
+    bool Counted(int Vnum, bool Limited = false);
+    bool ValueUnsellable();
+    void SetValueUnsellable(bool Value);
+    bool ValueCostumes();
+    void SetValueCostumes(bool Value);
+
     bool IsValued(int Vnum);
     void SetValued(int Vnum, bool Valued);
 
