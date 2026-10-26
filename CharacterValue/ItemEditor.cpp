@@ -5,6 +5,7 @@
 #include "Features.h"
 #include "ItemCatalog.h"
 #include "HoverHint.h"
+#include "Mates.h"
 #include "ValueRules.h"
 #include "WidgetKit.h"
 #include "TLBSWidget.h"
@@ -38,7 +39,8 @@ namespace ItemEditor {
         constexpr int16_t FixedTop = 188;
         constexpr int16_t FieldLabelWidth = 80;
 
-        constexpr int16_t TabsTop = 220;
+        constexpr int16_t MateTop = 216;
+        constexpr int16_t TabsTop = 248;
         constexpr int16_t SectionTop = TabsTop + 30;
         constexpr int16_t SectionAddOffset = 20;
         constexpr int16_t SectionRowsOffset = 48;
@@ -119,6 +121,10 @@ namespace ItemEditor {
         TEWLabel* Status = nullptr;
         TLBSWidget* TableBox = nullptr;
         TLBSWidget* SearchBox = nullptr;
+        WidgetKit::Dropdown* MatePicker = nullptr;
+        TEWLabel* MateLabel = nullptr;
+        std::vector<int> MateMonsters;
+        uint32_t ShownMates = 0;
         TLBSWidget* Editors = nullptr;
 
         bool PendingToggle = false;
@@ -348,8 +354,38 @@ namespace ItemEditor {
             for (LinkSection& Section : Sections) RefreshSection(Section);
         }
 
+        void FillMates() {
+            if (!MatePicker) return;
+            ShownMates = Mates::Revision();
+            MateMonsters = {0};
+            std::vector<std::wstring> Names = {L"None"};
+            for (const Mates::Mate& Entry : Mates::All()) {
+                if (std::find(MateMonsters.begin(), MateMonsters.end(), Entry.Monster) != MateMonsters.end()) continue;
+                MateMonsters.push_back(Entry.Monster);
+                Names.push_back(Mates::Label(Entry));
+            }
+            for (const int Monster : Mates::MonstersBoundTo(Selected)) {
+                if (std::find(MateMonsters.begin(), MateMonsters.end(), Monster) != MateMonsters.end()) continue;
+                MateMonsters.push_back(Monster);
+                Names.push_back(L"#" + std::to_wstring(Monster));
+            }
+            MatePicker->SetItems(std::move(Names));
+            const auto Bound = Mates::MonstersBoundTo(Selected);
+            const auto Found = Bound.empty() ? MateMonsters.end() : std::find(MateMonsters.begin(), MateMonsters.end(), Bound.front());
+            MatePicker->SetSelected(Found == MateMonsters.end() ? 0 : static_cast<int>(Found - MateMonsters.begin()));
+        }
+
+        void __cdecl OnMatePicked(void*, const int Index) {
+            if (!Selected || Index < 0 || Index >= static_cast<int>(MateMonsters.size())) return;
+            for (const int Monster : Mates::MonstersBoundTo(Selected)) Mates::Bind(Monster, 0);
+            if (MateMonsters[Index]) Mates::Bind(MateMonsters[Index], Selected);
+            FillMates();
+        }
+
         void SelectItem(const int Vnum) {
             Selected = Vnum;
+            Show(MateLabel, Vnum != 0);
+            if (MatePicker) Show(MatePicker->Widget(), Vnum != 0);
             Show(Editors, Vnum != 0);
             for (LinkSection& Section : Sections) Section.Scroll = 0;
             ShowTab(ActiveTab);
@@ -365,6 +401,7 @@ namespace ItemEditor {
             const int64_t Fixed = ValueRules::FixedPrice(Vnum);
             SetBoxText(FixedBox, Fixed > 0 ? std::to_wstring(Fixed) : L"", &AppliedFixed);
             RefreshAll();
+            FillMates();
             ShownRevision = ValueRules::Revision();
             SetStatus(L"Empty buy amount = default (" + std::to_wstring(ValueRules::BuyAmount(0)) + L"); empty fixed price = none.", HintColor);
         }
@@ -652,6 +689,22 @@ namespace ItemEditor {
             BuildSectionPicker(Sections[0]);
             ShowTab(0);
 
+            MateLabel = AddLabel(Pages[1], Pad, MateTop + 4, FieldLabelWidth, 1, L"Pet/partner");
+            Show(MateLabel, false);
+            WidgetKit::Dropdown::Desc MateDesc;
+            MateDesc.X = Pad + FieldLabelWidth;
+            MateDesc.Y = MateTop;
+            MateDesc.Width = ContentWidth - FieldLabelWidth - DropdownArrow;
+            MateDesc.VisibleRows = 8;
+            MateDesc.Placeholder = L"None";
+            MateDesc.Filterable = false;
+            MateDesc.OnPick = &OnMatePicked;
+            MatePicker = WidgetKit::Dropdown::Create(Host, MateDesc);
+            if (MatePicker) {
+                Attach(Pages[1], MatePicker->Widget());
+                Show(MatePicker->Widget(), false);
+            }
+
             WidgetKit::Dropdown::Desc PickerDesc;
             PickerDesc.X = Pad;
             PickerDesc.Y = PickerTop;
@@ -678,6 +731,8 @@ namespace ItemEditor {
             }
             FilterBox = nullptr;
             ItemPicker = nullptr;
+            MatePicker = nullptr;
+            MateLabel = nullptr;
             HeaderIconWidget = nullptr;
             HeaderName = HeaderVnum = ValueLabel = AmountLabel = Status = nullptr;
             ValuedBox = RandomBox = TableBox = SearchBox = Editors = nullptr;
@@ -688,6 +743,7 @@ namespace ItemEditor {
 
         void CloseDropdowns() {
             if (ItemPicker) ItemPicker->SetOpen(false);
+            if (MatePicker) MatePicker->SetOpen(false);
             for (LinkSection& Section : Sections) {
                 if (Section.Picker) Section.Picker->SetOpen(false);
             }
@@ -755,7 +811,9 @@ namespace ItemEditor {
             ShownRevision = ValueRules::Revision();
             RefreshAll();
         }
+        if (Selected && Mates::Revision() != ShownMates) FillMates();
         if (ItemPicker) ItemPicker->Tick(Context);
+        if (MatePicker) MatePicker->Tick(Context);
         for (LinkSection& Section : Sections) {
             if (Section.Picker) Section.Picker->Tick(Context);
         }

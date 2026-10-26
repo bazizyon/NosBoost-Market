@@ -29,6 +29,7 @@ add_library(Market SHARED
         BazaarFilter/ShellFilter.cpp
         CharacterValue/CharacterValue.cpp
         CharacterValue/BazaarLog.cpp
+        CharacterValue/Mates.cpp
         CharacterValue/EventText.cpp
         CharacterValue/GameCall.cpp
         CharacterValue/HoverHint.cpp

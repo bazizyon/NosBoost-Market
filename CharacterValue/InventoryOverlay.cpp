@@ -13,6 +13,7 @@
 #include "Memory.h"
 #include "ItemCatalog.h"
 #include "WidgetKit.h"
+#include "Mates.h"
 
 #include <algorithm>
 #include <array>
@@ -46,7 +47,13 @@ namespace InventoryOverlay {
             {"TNTCardInventoryInfoWidget", 0, 0, 0x124, false, 0, 100, 203, 11, L"Most valuable in the card inventory"},
             {"TNTCostumeInventoryInfoWidget", 0, 0, 0x120, false, 0, 100, 203, 11, L"Most valuable in the costume inventory"},
             {"TNTWareHouse", 0, 0, 0x2C4, false, 0, 250, 367, 11, L"Most valuable in the storage"},
+            {"TNTNewCharacterStandardInfoWidget", 0, 0, 0, false, 0, 380, 540, 11, L"Most valuable on the character, partners and pets"},
         };
+        constexpr size_t ProfilePanel = 6;
+
+        constexpr size_t PortraitButtons = 0x1B0;
+        constexpr size_t PartnerCount = 12, PetCount = 10;
+        constexpr size_t ShownPets = 0x76C, ShownPetSize = 0xBC, ShownPetMonster = 0x04, ShownPetId = 0x08;
         constexpr size_t MainPanel = 0;
         constexpr int EquipmentTab = 0;
 
@@ -82,11 +89,14 @@ namespace InventoryOverlay {
             std::wstring TotalText;
             bool TotalShown = false;
             std::vector<Ranked> Top;
+            std::vector<TEWLabel*> Portraits;
+            std::vector<std::wstring> PortraitTexts;
         };
         Panel Panels[std::size(Specs)];
         Memory::RootLookup PanelLookups[] = {Memory::RootLookup(Specs[0].Class), Memory::RootLookup(Specs[1].Class),
                                              Memory::RootLookup(Specs[2].Class), Memory::RootLookup(Specs[3].Class),
-                                             Memory::RootLookup(Specs[4].Class), Memory::RootLookup(Specs[5].Class)};
+                                             Memory::RootLookup(Specs[4].Class), Memory::RootLookup(Specs[5].Class),
+                                             Memory::RootLookup(Specs[6].Class)};
         static_assert(std::size(PanelLookups) == std::size(Specs));
         Memory::RootLookup HintLookup("TNTHintWidget");
         bool ShownView = false;
@@ -402,6 +412,7 @@ namespace InventoryOverlay {
 
         void DestroyPanel(Panel& State) {
             for (TEWLabel* Label : State.SlotLabels) Detach(Label);
+            for (TEWLabel* Label : State.Portraits) Detach(Label);
             Detach(State.TotalLabel);
             State = {};
         }
@@ -446,6 +457,50 @@ namespace InventoryOverlay {
             }
             State.TotalLabel = CreateLabel(Window, Spec.TotalLeft, Spec.TotalTextY, static_cast<int16_t>(Spec.TotalRight - Spec.TotalLeft), 2);
             Show(State.TotalLabel, false);
+
+            if (Index != ProfilePanel) return;
+            for (size_t i = 0; i < 1 + PartnerCount + PetCount; i++) {
+                const TLBSWidget* Button = nullptr;
+                TEWLabel* Label = nullptr;
+                if (Read(reinterpret_cast<uintptr_t>(Window) + PortraitButtons + i * 4, Button) && Button) {
+                    const Rect& Area = Button->rect;
+                    Label = CreateLabel(Window, static_cast<int16_t>(Area.left + 2), static_cast<int16_t>(Area.top + 1),
+                                        static_cast<int16_t>(Area.right - Area.left - 2), 1);
+                    Show(Label, false);
+                }
+                State.Portraits.push_back(Label);
+            }
+            State.PortraitTexts.assign(State.Portraits.size(), L"");
+        }
+
+        void SetText(TEWLabel* Label, std::wstring& Cached, const std::wstring& Text);
+
+        void RefreshProfile(Panel& State, std::vector<ItemStack>& Stacks) {
+            std::vector<std::optional<int64_t>> Shown(State.Portraits.size());
+            for (const int Vnum : Mates::MyItems()) Stacks.push_back({Vnum, 1});
+            if (!Shown.empty()) Shown[0] = Mates::MyValue();
+            int Partner = 0;
+            constexpr size_t FirstPet = 1 + PartnerCount;
+            for (const Mates::Mate& Entry : Mates::All()) {
+                for (const int Vnum : Entry.Items) Stacks.push_back({Vnum, 1});
+                if (const int Bound = Mates::BoundItem(Entry.Monster)) Stacks.push_back({Bound, 1});
+                if (!Entry.Partner) continue;
+                const size_t At = 1 + Partner++;
+                if (At < FirstPet && At < Shown.size()) Shown[At] = Mates::Value(Entry);
+            }
+            for (size_t i = 0; i < PetCount && FirstPet + i < Shown.size(); i++) {
+                const uintptr_t Pet = reinterpret_cast<uintptr_t>(State.Window) + ShownPets + i * ShownPetSize;
+                int32_t Monster = 0, Id = -1;
+                if (!Read(Pet + ShownPetMonster, Monster) || !Read(Pet + ShownPetId, Id) || Id == -1 || Monster <= 0) continue;
+                Mates::Mate Entry;
+                Entry.Monster = Monster;
+                Shown[FirstPet + i] = Mates::Value(Entry);
+            }
+            for (size_t i = 0; i < State.Portraits.size(); i++) {
+                const bool Visible = PriceView && Shown[i].has_value();
+                if (Visible) SetText(State.Portraits[i], State.PortraitTexts[i], *Shown[i] > 0 ? Compact(*Shown[i]) : std::wstring(NoValue));
+                Show(State.Portraits[i], Visible);
+            }
         }
 
         void CreateButton(TLBSWidget* Inventory) {
@@ -477,6 +532,14 @@ namespace InventoryOverlay {
             Label->SetText(Text.c_str());
         }
 
+        bool OnShownPage(const TLBSWidget* Widget, const TLBSWidget* Window) {
+            for (int Depth = 0; Widget && Widget != Window && Depth < 8; Depth++) {
+                if (!Widget->isVisible) return false;
+                Widget = Widget->parent;
+            }
+            return true;
+        }
+
         void Refresh(const PanelSpec& Spec, Panel& State) {
             const int OnTab = Tab(Spec, State);
             for (size_t i = 0; i < State.Icons.size(); i++) {
@@ -484,7 +547,7 @@ namespace InventoryOverlay {
                 if (!Label) continue;
                 const TNTIconWidget* Icon = State.Icons[i];
                 ItemStack Stack;
-                const bool HasItem = PriceView && Icon && ReadItem(reinterpret_cast<uintptr_t>(Icon->image), OnTab, Stack);
+                const bool HasItem = PriceView && Icon && OnShownPage(Icon, State.Window) && ReadItem(reinterpret_cast<uintptr_t>(Icon->image), OnTab, Stack);
                 if (HasItem) {
                     const auto Value = StackValue(Stack);
                     SetText(Label, State.SlotTexts[i], Value ? Compact(*Value) : std::wstring(NoValue));
@@ -499,24 +562,29 @@ namespace InventoryOverlay {
                 int64_t Total = 0;
                 bool Any = false;
                 std::map<int, Ranked> ByVnum;
+                std::vector<ItemStack> Stacks;
                 uintptr_t List = 0, Entries = 0;
                 uint32_t Count = 0;
                 const size_t ListField = Spec.Lists + (Spec.Tabbed ? static_cast<size_t>(std::max(OnTab, 0)) * 4 : 0);
                 const bool KnownTab = !Spec.Tabbed || (OnTab >= 0 && OnTab <= 2);
-                if (KnownTab && Read(reinterpret_cast<uintptr_t>(State.Window) + ListField, List) &&
-                    List && Read(List + 4, Entries) && Read(List + 8, Count) && Count <= 512) {
+                if (!Spec.Lists) {
+                    RefreshProfile(State, Stacks);
+                } else if (KnownTab && Read(reinterpret_cast<uintptr_t>(State.Window) + ListField, List) &&
+                           List && Read(List + 4, Entries) && Read(List + 8, Count) && Count <= 512) {
                     for (uint32_t i = 0; i < Count; i++) {
                         uintptr_t Record = 0, Item = 0;
                         ItemStack Stack;
-                        if (!Read(Entries + i * 4, Record) || !Read(Record, Item) || !ReadItem(Item, OnTab, Stack)) continue;
-                        if (const auto Value = StackValue(Stack)) {
-                            Total += *Value;
-                            Any = true;
-                            Ranked& Entry = ByVnum[Stack.Vnum];
-                            Entry.Vnum = Stack.Vnum;
-                            Entry.Amount += Stack.Amount;
-                            Entry.Value += *Value;
-                        }
+                        if (Read(Entries + i * 4, Record) && Read(Record, Item) && ReadItem(Item, OnTab, Stack)) Stacks.push_back(Stack);
+                    }
+                }
+                for (const ItemStack& Stack : Stacks) {
+                    if (const auto Value = StackValue(Stack)) {
+                        Total += *Value;
+                        Any = true;
+                        Ranked& Entry = ByVnum[Stack.Vnum];
+                        Entry.Vnum = Stack.Vnum;
+                        Entry.Amount += Stack.Amount;
+                        Entry.Value += *Value;
                     }
                 }
                 SetText(State.TotalLabel, State.TotalText, L"Total " + (Any ? Compact(Total) : std::wstring(NoValue)));
@@ -528,6 +596,9 @@ namespace InventoryOverlay {
             if (State.TotalShown != PriceView) {
                 State.TotalShown = PriceView;
                 Show(State.TotalLabel, PriceView);
+                if (!PriceView) {
+                    for (TEWLabel* Label : State.Portraits) Show(Label, false);
+                }
             }
         }
     }

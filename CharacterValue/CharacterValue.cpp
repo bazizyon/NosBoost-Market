@@ -16,6 +16,7 @@
 #include "ItemCatalog.h"
 #include "BazaarLog.h"
 #include "SearchHotkey.h"
+#include "Mates.h"
 #include "ValueRules.h"
 
 #include <algorithm>
@@ -39,6 +40,11 @@ namespace {
         {TEWLabel::ClassName, TEWLabel::Version, TEWLabel::ExpectedSize},
         {TNTIconWidget::ClassName, TNTIconWidget::Version, TNTIconWidget::ExpectedSize},
     };
+
+    void OnRawPacket(const char* Packet, const bool IsSend) {
+        BazaarLog::OnRawPacket(Packet, IsSend);
+        Mates::OnRawPacket(Packet, IsSend);
+    }
 
     std::string Utf8(const std::wstring& Text) {
         if (Text.empty()) return {};
@@ -167,7 +173,8 @@ namespace CharacterValue {
         Host = ModHost;
         BazaarLog::LoadHistory();
         ValueRules::Refresh();
-        Host->SetRawPacketObserver(&BazaarLog::OnRawPacket);
+        Mates::Startup();
+        Host->SetRawPacketObserver(&OnRawPacket);
         InventoryOverlay::Startup(Host);
         ItemEditor::Startup(Host);
         HoverHint::Startup(Host);
@@ -187,6 +194,7 @@ namespace CharacterValue {
         static int CatalogRetry = 0;
         if (!CatalogLoaded && tickContext.isPlayerLoaded && CatalogRetry-- <= 0) {
             CatalogLoaded = ItemCatalog::Load();
+            if (CatalogLoaded) Mates::LoadItems();
             CatalogRetry = 120;
         }
         static int Frame = 0;
