@@ -42,12 +42,19 @@ namespace InventoryOverlay {
         constexpr PanelSpec Specs[] = {
             {"TNTCharacterInventoryInfoWidget", 0xF0, 60, 0x228, true, 0x220, 146, ButtonX - 6, ButtonY + 5, L"Most valuable in this tab"},
             {"TNTRaidInventoryInfoWidget", 0xD0, 28, 0x144, false, 0, 150, 297 - 6, 11, L"Most valuable in the raid inventory"},
+            {"TNTRiderInventoryInfoWidget", 0, 0, 0x124, false, 0, 100, 203, 11, L"Most valuable in the mount inventory"},
+            {"TNTCardInventoryInfoWidget", 0, 0, 0x124, false, 0, 100, 203, 11, L"Most valuable in the card inventory"},
+            {"TNTCostumeInventoryInfoWidget", 0, 0, 0x120, false, 0, 100, 203, 11, L"Most valuable in the costume inventory"},
+            {"TNTWareHouse", 0, 0, 0x2C4, false, 0, 250, 367, 11, L"Most valuable in the storage"},
         };
         constexpr size_t MainPanel = 0;
         constexpr int EquipmentTab = 0;
 
         constexpr size_t ItemDefinition = 0x08;
         constexpr size_t ItemAmount = 0x20;
+        constexpr size_t ItemKind = 0x1C;
+        constexpr uint8_t EquipmentKind = 0;
+        constexpr uint32_t MaxAmount = 9999;
         constexpr size_t DefinitionVnum = 0x30;
 
         constexpr ptrdiff_t VmtClassName = -0x2C;
@@ -67,6 +74,7 @@ namespace InventoryOverlay {
 
         struct Panel {
             TLBSWidget* Window = nullptr;
+            std::vector<TNTIconWidget*> Icons;
             std::vector<TEWLabel*> SlotLabels;
             std::vector<std::wstring> SlotTexts;
             std::vector<bool> SlotShown;
@@ -76,7 +84,9 @@ namespace InventoryOverlay {
             std::vector<Ranked> Top;
         };
         Panel Panels[std::size(Specs)];
-        Memory::RootLookup PanelLookups[] = {Memory::RootLookup(Specs[0].Class), Memory::RootLookup(Specs[1].Class)};
+        Memory::RootLookup PanelLookups[] = {Memory::RootLookup(Specs[0].Class), Memory::RootLookup(Specs[1].Class),
+                                             Memory::RootLookup(Specs[2].Class), Memory::RootLookup(Specs[3].Class),
+                                             Memory::RootLookup(Specs[4].Class), Memory::RootLookup(Specs[5].Class)};
         static_assert(std::size(PanelLookups) == std::size(Specs));
         Memory::RootLookup HintLookup("TNTHintWidget");
         bool ShownView = false;
@@ -126,6 +136,17 @@ namespace InventoryOverlay {
             return reinterpret_cast<TNTIconWidget*>(Icon);
         }
 
+        void CollectIcons(TLBSWidget* Widget, std::vector<TNTIconWidget*>& Out, const int Depth = 0) {
+            const TLBSWidgetList* Children = Widget ? Widget->childrenList : nullptr;
+            if (!Children || Depth > 4) return;
+            for (uint32_t i = 0; i < Children->count; i++) {
+                TLBSWidget* Child = Children->list[i];
+                if (!Child) continue;
+                if (IsClass(Child, TNTIconWidget::ClassName)) Out.push_back(reinterpret_cast<TNTIconWidget*>(Child));
+                else CollectIcons(Child, Out, Depth + 1);
+            }
+        }
+
         int Tab(const PanelSpec& Spec, const Panel& State) {
             int32_t Value = -1;
             if (Spec.Tabbed) Read(reinterpret_cast<uintptr_t>(State.Window) + Spec.TabField, Value);
@@ -140,8 +161,11 @@ namespace InventoryOverlay {
         bool ReadItem(const uintptr_t Item, const int OnTab, ItemStack& Out) {
             uintptr_t Definition = 0;
             uint32_t Vnum = 0, Amount = 1;
-            if (!Item || !Read(Item + ItemDefinition, Definition) || !Read(Definition + DefinitionVnum, Vnum)) return false;
-            if (OnTab != EquipmentTab && !Read(Item + ItemAmount, Amount)) return false;
+            uint8_t Kind = EquipmentKind;
+            if (!Item || !Read(Item + ItemDefinition, Definition) || !ItemCatalog::FindRecord(Definition)) return false;
+            if (!Read(Definition + DefinitionVnum, Vnum) || !Read(Item + ItemKind, Kind)) return false;
+            if (OnTab != EquipmentTab && Kind != EquipmentKind && !Read(Item + ItemAmount, Amount)) return false;
+            if (Amount > MaxAmount) Amount = 1;
             Out = {static_cast<int>(Vnum), static_cast<int>(Amount)};
             return Vnum != 0 && Amount != 0;
         }
@@ -403,13 +427,20 @@ namespace InventoryOverlay {
             const PanelSpec& Spec = Specs[Index];
             Panel& State = Panels[Index];
             State.Window = Window;
-            State.SlotLabels.assign(Spec.SlotCount, nullptr);
-            State.SlotTexts.assign(Spec.SlotCount, L"");
-            State.SlotShown.assign(Spec.SlotCount, false);
-            for (int i = 0; i < Spec.SlotCount; i++) {
-                const TNTIconWidget* Icon = SlotIcon(Spec, State, i);
+            if (Spec.Slots) {
+                for (int i = 0; i < Spec.SlotCount; i++) State.Icons.push_back(SlotIcon(Spec, State, i));
+            } else {
+                CollectIcons(Window, State.Icons);
+            }
+            const size_t Count = State.Icons.size();
+            State.SlotLabels.assign(Count, nullptr);
+            State.SlotTexts.assign(Count, L"");
+            State.SlotShown.assign(Count, false);
+            for (size_t i = 0; i < Count; i++) {
+                const TNTIconWidget* Icon = State.Icons[i];
                 if (!Icon) continue;
-                State.SlotLabels[i] = CreateLabel(Window, static_cast<int16_t>(Icon->rect.left + 2), static_cast<int16_t>(Icon->rect.top + 1),
+                TLBSWidget* Parent = Spec.Slots ? Window : Icon->parent;
+                State.SlotLabels[i] = CreateLabel(Parent, static_cast<int16_t>(Icon->rect.left + 2), static_cast<int16_t>(Icon->rect.top + 1),
                                                   static_cast<int16_t>(Icon->rect.right - Icon->rect.left - 2), 1);
                 Show(State.SlotLabels[i], false);
             }
@@ -448,10 +479,10 @@ namespace InventoryOverlay {
 
         void Refresh(const PanelSpec& Spec, Panel& State) {
             const int OnTab = Tab(Spec, State);
-            for (int i = 0; i < Spec.SlotCount; i++) {
+            for (size_t i = 0; i < State.Icons.size(); i++) {
                 TEWLabel* Label = State.SlotLabels[i];
                 if (!Label) continue;
-                const TNTIconWidget* Icon = SlotIcon(Spec, State, i);
+                const TNTIconWidget* Icon = State.Icons[i];
                 ItemStack Stack;
                 const bool HasItem = PriceView && Icon && ReadItem(reinterpret_cast<uintptr_t>(Icon->image), OnTab, Stack);
                 if (HasItem) {
