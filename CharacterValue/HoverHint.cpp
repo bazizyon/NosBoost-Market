@@ -39,7 +39,7 @@ namespace HoverHint {
         bool Enabled = true;
 
         std::wstring SettingsPath() {
-            return (Paths::DataDir() / L"Settings.ini").wstring();
+            return Paths::SettingsFile().wstring();
         }
 
         uintptr_t ItemOf(const TLBSWidget* Widget) {

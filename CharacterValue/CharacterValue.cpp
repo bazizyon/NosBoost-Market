@@ -17,6 +17,7 @@
 #include "BazaarLog.h"
 #include "SearchHotkey.h"
 #include "Mates.h"
+#include "Paths.h"
 #include "ValueRules.h"
 
 #include <algorithm>
@@ -171,6 +172,7 @@ namespace {
 namespace CharacterValue {
     void Startup(const ModHost* ModHost) {
         Host = ModHost;
+        Paths::SetAccount(Host->AccountName ? Host->AccountName() : "");
         BazaarLog::LoadHistory();
         ValueRules::Refresh();
         Mates::Startup();

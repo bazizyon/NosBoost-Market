@@ -59,7 +59,7 @@ namespace ValueRules {
             static bool Loaded = false;
             if (Loaded) return;
             Loaded = true;
-            const auto Path = (Paths::DataDir() / L"Settings.ini").wstring();
+            const auto Path = Paths::SettingsFile().wstring();
             Unsellable = GetPrivateProfileIntW(L"Value", L"Unsellable", 0, Path.c_str()) != 0;
             Costumes = GetPrivateProfileIntW(L"Value", L"Costumes", 0, Path.c_str()) != 0;
         }
@@ -417,7 +417,7 @@ namespace ValueRules {
 
     void SetValueUnsellable(const bool Value) {
         Unsellable = Value;
-        WritePrivateProfileStringW(L"Value", L"Unsellable", Value ? L"1" : L"0", (Paths::DataDir() / L"Settings.ini").c_str());
+        WritePrivateProfileStringW(L"Value", L"Unsellable", Value ? L"1" : L"0", Paths::SettingsFile().c_str());
         CurrentRevision++;
     }
 
@@ -428,7 +428,7 @@ namespace ValueRules {
 
     void SetValueCostumes(const bool Value) {
         Costumes = Value;
-        WritePrivateProfileStringW(L"Value", L"Costumes", Value ? L"1" : L"0", (Paths::DataDir() / L"Settings.ini").c_str());
+        WritePrivateProfileStringW(L"Value", L"Costumes", Value ? L"1" : L"0", Paths::SettingsFile().c_str());
         CurrentRevision++;
     }
 
