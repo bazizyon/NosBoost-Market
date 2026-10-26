@@ -193,7 +193,7 @@ namespace CharacterValue {
         if (++Frame % 30 == 0) ValueRules::Refresh();
         if (!CatalogLoaded) return;
         InventoryOverlay::EarlyTick(Root, tickContext);
-        HoverHint::EarlyTick(Root, InventoryOverlay::Window());
+        HoverHint::EarlyTick(Root);
         SearchHotkey::EarlyTick(Root, HoverHint::HoveredItem());
         ItemEditor::EarlyTick(Root, tickContext);
     }

@@ -4,6 +4,7 @@
 #include "ItemEditor.h"
 #include "Features.h"
 #include "ItemCatalog.h"
+#include "HoverHint.h"
 #include "ValueRules.h"
 #include "WidgetKit.h"
 #include "TLBSWidget.h"
@@ -47,7 +48,8 @@ namespace ItemEditor {
         constexpr int16_t RandomTop = PagerTop + 24;
         constexpr int16_t StatusTop = RandomTop + 26;
         constexpr int16_t TableTop = StatusTop + 26;
-        constexpr uint16_t WindowHeight = TableTop + 32;
+        constexpr int16_t SearchTop = TableTop + 26;
+        constexpr uint16_t WindowHeight = SearchTop + 32;
 
         constexpr int16_t CountWidth = 40;
         constexpr int16_t IconSize = 18;
@@ -116,6 +118,7 @@ namespace ItemEditor {
         int ActiveTab = 0;
         TEWLabel* Status = nullptr;
         TLBSWidget* TableBox = nullptr;
+        TLBSWidget* SearchBox = nullptr;
         TLBSWidget* Editors = nullptr;
 
         bool PendingToggle = false;
@@ -535,6 +538,10 @@ namespace ItemEditor {
             ShowPage(static_cast<int>(reinterpret_cast<intptr_t>(Argument)));
         }
 
+        void __cdecl OnSearchChanged(void*) {
+            HoverHint::SaveEnabled();
+        }
+
         void __cdecl OnFilterChanged(void*) {
             if (bool* Enabled = BazaarFilter::EnabledFlag()) *Enabled = FilterValue;
         }
@@ -637,6 +644,9 @@ namespace ItemEditor {
             Status = AddLabel(Pages[1], Pad, StatusTop, ContentWidth, 1, L"");
             TableBox = WidgetKit::CreateLabeledCheckbox(Host, Pad, TableTop, L"Show the data table", 200, &TableValue);
             Attach(Pages[1], TableBox);
+            SearchBox = WidgetKit::CreateLabeledCheckbox(Host, Pad, SearchTop, L"Ctrl+Shift+F search on item hints",
+                                                         ContentWidth - 19, HoverHint::EnabledFlag(), &OnSearchChanged);
+            Attach(Pages[1], SearchBox);
 
             BuildSectionPicker(Sections[1]);
             BuildSectionPicker(Sections[0]);
@@ -670,7 +680,7 @@ namespace ItemEditor {
             ItemPicker = nullptr;
             HeaderIconWidget = nullptr;
             HeaderName = HeaderVnum = ValueLabel = AmountLabel = Status = nullptr;
-            ValuedBox = RandomBox = TableBox = Editors = nullptr;
+            ValuedBox = RandomBox = TableBox = SearchBox = Editors = nullptr;
             AmountBox = FixedBox = {};
             for (LinkSection& Section : Sections) Section = {};
             Selected = 0;

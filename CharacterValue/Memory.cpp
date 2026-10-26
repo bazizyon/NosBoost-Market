@@ -7,6 +7,17 @@
 namespace Memory {
     namespace {
         constexpr ptrdiff_t VmtClassName = -0x2C;
+        constexpr ptrdiff_t VmtParent = -0x24;
+        constexpr ptrdiff_t VmtSelf = -0x4C;
+        constexpr int MaxDepth = 16;
+
+        bool VTableNamed(const uintptr_t VTable, const char* Name) {
+            uintptr_t NamePtr = 0;
+            uint8_t Length = 0;
+            if (!Read(VTable + VmtClassName, NamePtr) || !Read(NamePtr, Length)) return false;
+            char Text[256];
+            return Length == std::strlen(Name) && Copy(Text, NamePtr + 1, Length) && std::memcmp(Text, Name, Length) == 0;
+        }
     }
 
     bool Copy(void* Out, const uintptr_t Address, const size_t Size) {
@@ -19,12 +30,21 @@ namespace Memory {
     }
 
     bool IsClass(const void* Object, const char* Name) {
-        uintptr_t VTable = 0, NamePtr = 0;
-        uint8_t Length = 0;
+        uintptr_t VTable = 0;
+        return Read(reinterpret_cast<uintptr_t>(Object), VTable) && VTableNamed(VTable, Name);
+    }
+
+    bool IsKindOf(const void* Object, const char* Name) {
+        uintptr_t VTable = 0;
         if (!Read(reinterpret_cast<uintptr_t>(Object), VTable)) return false;
-        if (!Read(VTable + VmtClassName, NamePtr) || !Read(NamePtr, Length)) return false;
-        char Text[256];
-        return Length == std::strlen(Name) && Copy(Text, NamePtr + 1, Length) && std::memcmp(Text, Name, Length) == 0;
+        for (int i = 0; i < MaxDepth && VTable; i++) {
+            if (VTableNamed(VTable, Name)) return true;
+            uintptr_t Parent = 0, Self = 0;
+            if (!Read(VTable + VmtParent, Parent) || !Parent) return false;
+            if (Read(Parent + VmtSelf, Self) && Self == Parent) VTable = Parent;
+            else if (!Read(Parent, VTable)) return false;
+        }
+        return false;
     }
 
     void RootLookup::Update(const TLBSWidget* Root) {

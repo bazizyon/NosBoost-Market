@@ -127,6 +127,7 @@ namespace ItemCatalog {
         bool ReadRecord(const uint8_t* Record, Item& Out) {
             if (!Readable(Record, RecordIcon + 2)) return false;
             Out.Vnum = static_cast<int>(Dword(Record + RecordVnum));
+            Out.Record = reinterpret_cast<uintptr_t>(Record);
             int16_t Icon;
             std::memcpy(&Icon, Record + RecordIcon, sizeof(Icon));
             Out.Icon = Icon;
@@ -172,5 +173,12 @@ namespace ItemCatalog {
     const Item* Find(const int Vnum) {
         const auto Found = ByVnum.find(Vnum);
         return Found == ByVnum.end() ? nullptr : &Items[Found->second];
+    }
+
+    const Item* FindRecord(const uintptr_t Record) {
+        const auto* Bytes = reinterpret_cast<const uint8_t*>(Record);
+        if (!Record || !Readable(Bytes + RecordVnum, 4)) return nullptr;
+        const Item* Entry = Find(static_cast<int>(Dword(Bytes + RecordVnum)));
+        return Entry && Entry->Record == Record ? Entry : nullptr;
     }
 }

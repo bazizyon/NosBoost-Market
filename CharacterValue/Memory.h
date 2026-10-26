@@ -14,6 +14,7 @@ namespace Memory {
     }
 
     bool IsClass(const void* Object, const char* Name);
+    bool IsKindOf(const void* Object, const char* Name);
 
     class RootLookup {
     public:

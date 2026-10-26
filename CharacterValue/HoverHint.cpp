@@ -6,9 +6,12 @@
 #include "TEWLabel.h"
 #include "TNTIconWidget.h"
 #include "WidgetKit.h"
+#include "ItemCatalog.h"
 #include "Memory.h"
+#include "Paths.h"
 
 #include <cstring>
+#include <string>
 
 namespace HoverHint {
     namespace {
@@ -16,6 +19,8 @@ namespace HoverHint {
 
         constexpr char HintClass[] = "TNTHintWidget";
         constexpr size_t HintSourceIcon = 0x90;
+        constexpr size_t IconImage = 0xB0;
+        constexpr size_t ImageRecord = 0x08;
         constexpr size_t HintLineCount = 0x72;
         constexpr size_t HintLines = 0x8C;
         constexpr size_t LineStride = 0x10;
@@ -31,22 +36,25 @@ namespace HoverHint {
         int16_t ExtendedBottom = INT16_MIN;
         int TextWidth = -1;
         uintptr_t Hovered = 0;
+        bool Enabled = true;
 
-        const TNTIconWidget* InventoryIconOf(const TLBSWidget* Widget, const TLBSWidget* Inventory) {
-            uintptr_t Icon = 0;
-            if (!Read(reinterpret_cast<uintptr_t>(Widget) + HintSourceIcon, Icon) || !Icon) return nullptr;
-            TLBSWidget* Parent = nullptr;
-            IconProperties* Image = nullptr;
-            if (!Read(Icon + 0xB0, Image) || !Image) return nullptr;
-            if (!Read(Icon + 0x08, Parent) || Parent != Inventory) return nullptr;
-            return reinterpret_cast<const TNTIconWidget*>(Icon);
+        std::wstring SettingsPath() {
+            return (Paths::DataDir() / L"Settings.ini").wstring();
+        }
+
+        uintptr_t ItemOf(const TLBSWidget* Widget) {
+            uintptr_t Icon = 0, Image = 0, Record = 0;
+            if (!Read(reinterpret_cast<uintptr_t>(Widget) + HintSourceIcon, Icon) || !Icon) return 0;
+            if (!Memory::IsKindOf(reinterpret_cast<const void*>(Icon), TNTIconWidget::ClassName)) return 0;
+            if (!Read(Icon + IconImage, Image) || !Read(Image + ImageRecord, Record)) return 0;
+            return ItemCatalog::FindRecord(Record) ? Image : 0;
         }
 
         Memory::RootLookup Hints(HintClass);
 
-        TLBSWidget* FindHint(const TLBSWidget* Root, const TLBSWidget* Inventory) {
+        TLBSWidget* FindHint(const TLBSWidget* Root, uintptr_t& Item) {
             for (TLBSWidget* Hint : Hints.All(Root)) {
-                if (Hint->isVisible && InventoryIconOf(Hint, Inventory)) return Hint;
+                if (Hint->isVisible && (Item = ItemOf(Hint))) return Hint;
             }
             return nullptr;
         }
@@ -84,6 +92,7 @@ namespace HoverHint {
 
     void Startup(const ModHost* ModHost) {
         Host = ModHost;
+        Enabled = GetPrivateProfileIntW(L"Search", L"Shortcut", 1, SettingsPath().c_str()) != 0;
     }
 
     void Shutdown() {
@@ -97,17 +106,18 @@ namespace HoverHint {
         Host = nullptr;
     }
 
-    void EarlyTick(TLBSWidget* Root, TLBSWidget* Inventory) {
+    void EarlyTick(TLBSWidget* Root) {
         Hovered = 0;
         if (!Host) return;
-        TLBSWidget* Found = Inventory && Inventory->isVisible ? FindHint(Root, Inventory) : nullptr;
+        uintptr_t Item = 0;
+        TLBSWidget* Found = Enabled ? FindHint(Root, Item) : nullptr;
         if (!Found) {
             Show(Line, false);
             return;
         }
         if (Found != Hint && !AttachLine(Found)) return;
 
-        Hovered = reinterpret_cast<uintptr_t>(InventoryIconOf(Found, Inventory)->image);
+        Hovered = Item;
 
         if (Found->rect.bottom != ExtendedBottom) {
             if (TextWidth < 0) TextWidth = WidgetKit::MeasureText(LineFont, LineText); // 0x47FBC0
@@ -141,5 +151,13 @@ namespace HoverHint {
 
     uintptr_t HoveredItem() {
         return Hovered;
+    }
+
+    bool* EnabledFlag() {
+        return &Enabled;
+    }
+
+    void SaveEnabled() {
+        WritePrivateProfileStringW(L"Search", L"Shortcut", Enabled ? L"1" : L"0", SettingsPath().c_str());
     }
 }
