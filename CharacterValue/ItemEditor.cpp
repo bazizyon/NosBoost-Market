@@ -6,6 +6,7 @@
 #include "ItemCatalog.h"
 #include "HoverHint.h"
 #include "Mates.h"
+#include "InventoryOverlay.h"
 #include "ValueRules.h"
 #include "WidgetKit.h"
 #include "TLBSWidget.h"
@@ -15,6 +16,7 @@
 #include "TNTIconWidget.h"
 
 #include <algorithm>
+#include <map>
 #include <cwchar>
 #include <optional>
 #include <string>
@@ -99,8 +101,24 @@ namespace ItemEditor {
         const ModHost* Host = nullptr;
         TLBSWidget* AttachedRoot = nullptr;
         TEWCustomPanelWidget* Window = nullptr;
-        TLBSWidget* Pages[2]{};
-        WidgetKit::Tab PageTabs[2]{};
+        constexpr int PageCount = 3;
+        constexpr int TabCount = 2;
+        constexpr int ValuePage = 1;
+        constexpr int TotalsPage = 2;
+        TLBSWidget* Pages[PageCount]{};
+        WidgetKit::Tab PageTabs[TabCount]{};
+        constexpr int TotalRows = 10;
+        constexpr int16_t TotalsTop = 112, TotalRowHeight = 20;
+        TEWLabel* TotalNames[TotalRows]{};
+        TEWLabel* TotalValues[TotalRows]{};
+        TEWLabel* GrandName = nullptr;
+        TEWLabel* GrandValue = nullptr;
+        int TotalsFrame = 0;
+        std::wstring TotalTexts[2 * TotalRows + 1];
+        TEWGraphicButtonWidget* TotalHovers[TotalRows]{};
+        TEWGraphicButtonWidget* GrandHover = nullptr;
+        std::vector<InventoryOverlay::Source> ShownSources;
+        InventoryOverlay::Source ShownEverything;
         int ActivePage = 1;
         bool FilterValue = false;
         TEWGraphicButtonWidget* FilterBox = nullptr;
@@ -564,10 +582,10 @@ namespace ItemEditor {
 
         void ShowPage(const int Index) {
             ActivePage = Index;
-            for (int i = 0; i < 2; i++) {
-                Show(Pages[i], i == Index);
-                WidgetKit::SetTabActive(PageTabs[i], i == Index);
-            }
+            TotalsFrame = 0;
+            const int Tab = Index == TotalsPage ? ValuePage : Index;
+            for (int i = 0; i < PageCount; i++) Show(Pages[i], i == Index);
+            for (int i = 0; i < TabCount; i++) WidgetKit::SetTabActive(PageTabs[i], i == Tab);
             if (Index != 1) CloseDropdowns();
         }
 
@@ -602,6 +620,105 @@ namespace ItemEditor {
             }
         }
 
+        TEWGraphicButtonWidget* AddHitArea(TLBSWidget* Parent, const int16_t X, const int16_t Y, const int16_t Width, const int16_t Height) {
+            auto* Area = Widget::Create<TEWGraphicButtonWidget>(Host);
+            if (!Area || !Parent || !Parent->childrenList) return Area;
+            delete[] Area->imageData.atlasFrames;
+            Area->imageData.imageName = 1593835585;
+            Area->imageData.frameCount = 3;
+            Area->imageData.atlasFrames = new AtlasFrame[3]{{0, 0, 1, 1}, {0, 0, 1, 1}, {0, 0, 1, 1}};
+            Area->drawMode = 0;
+            Area->color = Color(0, 255, 255, 255);
+            Area->rect = {X, Y, static_cast<int16_t>(X + Width), static_cast<int16_t>(Y + Height)};
+            Area->parent = Parent;
+            Parent->childrenList->push_back(Area);
+            return Area;
+        }
+
+        bool Hovered(const TEWGraphicButtonWidget* Area) {
+            if (!Area || !Area->hovered) return false;
+            for (const TLBSWidget* At = Area; At; At = At->parent) {
+                if (!At->isVisible) return false;
+            }
+            return true;
+        }
+
+        void BuildTotalsPage(TLBSWidget* Page) {
+            constexpr int16_t ValueWidth = 110;
+            AddBlueButton(Page, Pad, PageTabsTop + PageShift + 4, 70, L"Back", &OnPageTab,
+                          reinterpret_cast<void*>(static_cast<intptr_t>(ValuePage)), nullptr);
+            for (int i = 0; i < TotalRows; i++) {
+                const auto Y = static_cast<int16_t>(TotalsTop + i * TotalRowHeight);
+                TotalNames[i] = AddLabel(Page, Pad, Y, ContentWidth - ValueWidth, 1, L"");
+                TotalValues[i] = AddLabel(Page, static_cast<int16_t>(Pad + ContentWidth - ValueWidth), Y, ValueWidth, 3, L"");
+                TotalHovers[i] = AddHitArea(Page, Pad, static_cast<int16_t>(Y - 2), ContentWidth, TotalRowHeight);
+            }
+            const auto GrandY = static_cast<int16_t>(TotalsTop + TotalRows * TotalRowHeight + 8);
+            GrandName = AddLabel(Page, Pad, GrandY, ContentWidth - ValueWidth, 1, L"Everything");
+            GrandValue = AddLabel(Page, static_cast<int16_t>(Pad + ContentWidth - ValueWidth), GrandY, ValueWidth, 3, L"");
+            GrandHover = AddHitArea(Page, Pad, static_cast<int16_t>(GrandY - 2), ContentWidth, TotalRowHeight);
+            const wchar_t* Lines[] = {
+                L"Storage counts what was in it the last time you",
+                L"opened it. Partners and pets count the item they",
+                L"come from.",
+            };
+            int16_t Y = static_cast<int16_t>(GrandY + 30);
+            for (const wchar_t* Line : Lines) {
+                if (TEWLabel* Label = AddLabel(Page, Pad, Y, ContentWidth, 1, Line)) Label->textColor = HintColor;
+                Y += 16;
+            }
+        }
+
+        void SetTotal(TEWLabel* Label, std::wstring& Shown, const std::wstring& Text, const Color& TextColor) {
+            if (Shown == Text) return;
+            Shown = Text;
+            SetLabel(Label, Text, TextColor);
+        }
+
+        void RefreshTotals() {
+            for (int i = 0; i < TotalRows && i < static_cast<int>(ShownSources.size()); i++) {
+                if (Hovered(TotalHovers[i]) && ShownSources[i].Known) InventoryOverlay::ShowBreakdown(ShownSources[i]);
+            }
+            if (Hovered(GrandHover)) InventoryOverlay::ShowBreakdown(ShownEverything);
+            if (TotalsFrame-- > 0) return;
+            TotalsFrame = 30;
+            auto Sources = InventoryOverlay::Totals();
+            std::stable_sort(Sources.begin(), Sources.end(), [](const InventoryOverlay::Source& A, const InventoryOverlay::Source& B) {
+                if (A.Known != B.Known) return A.Known;
+                return A.Value > B.Value;
+            });
+            int64_t Everything = 0;
+            for (int i = 0; i < TotalRows; i++) {
+                const bool Used = i < static_cast<int>(Sources.size());
+                if (!Used) {
+                    SetTotal(TotalNames[i], TotalTexts[2 * i], L"", HintColor);
+                    SetTotal(TotalValues[i], TotalTexts[2 * i + 1], L"", HintColor);
+                    continue;
+                }
+                const auto& Source = Sources[i];
+                Everything += Source.Known ? Source.Value : 0;
+                SetTotal(TotalNames[i], TotalTexts[2 * i], Source.Name, PlainColor);
+                SetTotal(TotalValues[i], TotalTexts[2 * i + 1], Source.Known ? Grouped(Source.Value) : std::wstring(L"not opened yet"),
+                         Source.Known ? ValueColor : HintColor);
+            }
+            SetTotal(GrandValue, TotalTexts[2 * TotalRows], Grouped(Everything), ValueColor);
+            std::map<int, InventoryOverlay::Entry> Mixed;
+            for (const auto& Source : Sources) {
+                if (!Source.Known) continue;
+                for (const auto& Item : Source.Top) {
+                    auto& Into = Mixed[Item.Vnum];
+                    Into.Vnum = Item.Vnum;
+                    Into.Amount += Item.Amount;
+                    Into.Value += Item.Value;
+                }
+            }
+            ShownEverything = {L"everything", Everything, true, {}};
+            for (const auto& [Vnum, Item] : Mixed) ShownEverything.Top.push_back(Item);
+            std::sort(ShownEverything.Top.begin(), ShownEverything.Top.end(),
+                      [](const InventoryOverlay::Entry& A, const InventoryOverlay::Entry& B) { return A.Value > B.Value; });
+            ShownSources = std::move(Sources);
+        }
+
         void BuildWindow(TLBSWidget* Root) {
             const WidgetKit::WindowDesc Desc{WidgetKit::WindowStyle::Plain, 240, 100, WindowWidth,
                                              static_cast<uint16_t>(WindowHeight + PageShift), L"Market", true};
@@ -611,7 +728,7 @@ namespace ItemEditor {
             Window->isVisible = false;
             Window->isRestrictedToScreen = true;
 
-            for (int i = 0; i < 2; i++) {
+            for (int i = 0; i < PageCount; i++) {
                 Pages[i] = Widget::Create<TLBSWidget>(Host);
                 if (!Pages[i]) continue;
                 Place(Pages[i], 0, i == 1 ? PageShift : 0, WindowWidth, static_cast<int16_t>(WindowHeight + (i == 1 ? 0 : PageShift)));
@@ -619,12 +736,13 @@ namespace ItemEditor {
             }
             constexpr int16_t PageTabWidth = (ContentWidth - 6) / 2;
             const wchar_t* PageNames[] = {L"Bazaar Filter", L"Character Value"};
-            for (int i = 0; i < 2; i++) {
+            for (int i = 0; i < TabCount; i++) {
                 PageTabs[i] = WidgetKit::CreateTab(Host, static_cast<int16_t>(Pad + i * (PageTabWidth + 6)), PageTabsTop, PageTabWidth,
                                                    PageNames[i], &OnPageTab, reinterpret_cast<void*>(static_cast<intptr_t>(i)));
                 Attach(Window, PageTabs[i].Button);
             }
             if (Pages[0]) BuildBazaarFilterPage(Pages[0]);
+            if (Pages[TotalsPage]) BuildTotalsPage(Pages[TotalsPage]);
 
             Editors = Widget::Create<TLBSWidget>(Host);
             if (Editors) {
@@ -681,6 +799,9 @@ namespace ItemEditor {
             Status = AddLabel(Pages[1], Pad, StatusTop, ContentWidth, 1, L"");
             TableBox = WidgetKit::CreateLabeledCheckbox(Host, Pad, TableTop, L"Show the data table", 200, &TableValue);
             Attach(Pages[1], TableBox);
+            constexpr int16_t TotalsButtonWidth = 96;
+            AddBlueButton(Pages[1], static_cast<int16_t>(Pad + ContentWidth - TotalsButtonWidth), static_cast<int16_t>(TableTop - 4),
+                          TotalsButtonWidth, L"Total value", &OnPageTab, reinterpret_cast<void*>(static_cast<intptr_t>(TotalsPage)), nullptr);
             SearchBox = WidgetKit::CreateLabeledCheckbox(Host, Pad, SearchTop, L"Ctrl+Shift+F search on item hints",
                                                          ContentWidth - 19, HoverHint::EnabledFlag(), &OnSearchChanged);
             Attach(Pages[1], SearchBox);
@@ -725,9 +846,16 @@ namespace ItemEditor {
 
         void ForgetWindow() {
             Window = nullptr;
-            for (int i = 0; i < 2; i++) {
+            for (TEWLabel*& Label : TotalNames) Label = nullptr;
+            for (TEWLabel*& Label : TotalValues) Label = nullptr;
+            GrandName = GrandValue = nullptr;
+            for (TEWGraphicButtonWidget*& Area : TotalHovers) Area = nullptr;
+            GrandHover = nullptr;
+            ShownSources.clear();
+            for (std::wstring& Text : TotalTexts) Text.clear();
+            for (int i = 0; i < PageCount; i++) {
                 Pages[i] = nullptr;
-                PageTabs[i] = {};
+                if (i < TabCount) PageTabs[i] = {};
             }
             FilterBox = nullptr;
             ItemPicker = nullptr;
@@ -793,6 +921,7 @@ namespace ItemEditor {
             PendingToggle = false;
             if (Open && !CatalogReady) FillPickers();
             if (!Open) CloseDropdowns();
+            if (Open && ActivePage == TotalsPage) ShowPage(ValuePage);
             Show(Window, Open);
             if (Open) Window->BubbleUp();
             if (PendingSelect) SelectItem(PendingSelect);
@@ -804,6 +933,7 @@ namespace ItemEditor {
             FilterValue = *Enabled;
             WidgetKit::SetChecked(FilterBox, FilterValue);
         }
+        if (ActivePage == TotalsPage) RefreshTotals();
         if (ActivePage != 1) return;
 
         PollFields();

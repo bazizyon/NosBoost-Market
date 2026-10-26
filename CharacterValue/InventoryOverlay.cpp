@@ -335,20 +335,20 @@ namespace InventoryOverlay {
             return true;
         }
 
-        void FillTopHint(const size_t Index) {
-            const PanelSpec& Spec = Specs[Index];
-            const Panel& State = Panels[Index];
-            std::wstring Key = std::to_wstring(Index) + L":" + std::to_wstring(Tab(Spec, State));
-            for (const Ranked& Entry : State.Top) Key += L"|" + std::to_wstring(Entry.Vnum) + L":" + std::to_wstring(Entry.Value);
+        std::optional<InventoryOverlay::Source> Requested;
+        bool RequestedNow = false;
+
+        void FillHint(std::wstring Key, const std::wstring& Title, const std::vector<Ranked>& Top) {
+            for (const Ranked& Entry : Top) Key += L"|" + std::to_wstring(Entry.Vnum) + L":" + std::to_wstring(Entry.Value);
             if (Key == TopKey) return;
             TopKey = Key;
 
             constexpr uint32_t HeaderColor = 0xFFFFF0B4, PriceColor = 0xFFFFD65C, NameColor = 0xFFFFFFFF;
             constexpr int16_t ColumnGap = 10;
-            const std::wstring Header = State.Top.empty() ? L"Nothing valued here yet" : Spec.TopTitle;
+            const std::wstring Header = Top.empty() ? L"Nothing valued here yet" : Title;
             std::vector<std::wstring> Prices, Names;
             int PriceWidth = 0, NameWidth = 0;
-            for (const Ranked& Entry : State.Top) {
+            for (const Ranked& Entry : Top) {
                 Prices.push_back(Compact(Entry.Value));
                 Names.push_back(ItemName(Entry.Vnum) + (Entry.Amount > 1 ? L" x" + std::to_wstring(Entry.Amount) : L""));
                 PriceWidth = std::max(PriceWidth, WidgetKit::MeasureText(1, Prices.back().c_str()));
@@ -376,6 +376,12 @@ namespace InventoryOverlay {
             TopHint->rect.bottom = static_cast<int16_t>(TopHint->rect.top + Height);
         }
 
+        void FillTopHint(const size_t Index) {
+            const PanelSpec& Spec = Specs[Index];
+            const Panel& State = Panels[Index];
+            FillHint(std::to_wstring(Index) + L":" + std::to_wstring(Tab(Spec, State)), Spec.TopTitle, State.Top);
+        }
+
         bool OverTotal(const Panel& State, const TickContext& Context) {
             if (!State.Window || !State.Window->isVisible || !State.TotalLabel) return false;
             const int32_t X = Context.mouseX - State.Window->rect.left;
@@ -392,11 +398,17 @@ namespace InventoryOverlay {
                     if (OverTotal(Panels[i], Context)) Hovered = i;
                 }
             }
-            if (Hovered == std::size(Specs)) {
+            if (Hovered == std::size(Specs) && !Requested) {
                 Show(TopHint, false);
                 return;
             }
-            FillTopHint(Hovered);
+            if (Hovered != std::size(Specs)) {
+                FillTopHint(Hovered);
+            } else {
+                std::vector<Ranked> Top;
+                for (const InventoryOverlay::Entry& Entry : Requested->Top) Top.push_back({Entry.Vnum, Entry.Amount, Entry.Value});
+                FillHint(L"total:" + Requested->Name, L"Most valuable: " + Requested->Name, Top);
+            }
             const int16_t Width = static_cast<int16_t>(TopHint->rect.right - TopHint->rect.left);
             const int16_t Height = static_cast<int16_t>(TopHint->rect.bottom - TopHint->rect.top);
             auto Left = static_cast<int16_t>(Context.mouseX + 12);
@@ -632,10 +644,97 @@ namespace InventoryOverlay {
             }
             ShownView = PriceView;
         }
-        if (PriceView || (TopHint && TopHint->isVisible)) UpdateTopHint(Context);
+        if (!RequestedNow) Requested.reset();
+        RequestedNow = false;
+        if (PriceView || Requested || (TopHint && TopHint->isVisible)) UpdateTopHint(Context);
     }
 
     TLBSWidget* Window() {
         return Panels[MainPanel].Window;
+    }
+
+    std::vector<Source> Totals() {
+        constexpr const wchar_t* Names[] = {L"Inventory", L"Raid inventory", L"Mount inventory", L"Card inventory",
+                                            L"Costume inventory", L"Storage"};
+        constexpr int InventoryTabs = 3;
+        static std::optional<int64_t> LastStorage;
+        static std::vector<Entry> LastStorageTop;
+        std::vector<Source> Out;
+        for (size_t i = 0; i < std::size(Names) && i < std::size(Specs); i++) {
+            const PanelSpec& Spec = Specs[i];
+            Source Place{Names[i]};
+            const TLBSWidget* Window = Panels[i].Window;
+            int64_t Total = 0;
+            uint32_t Seen = 0;
+            std::map<int, Entry> ByVnum;
+            for (int OnTab = 0; Window && OnTab < (Spec.Tabbed ? InventoryTabs : 1); OnTab++) {
+                uintptr_t List = 0, Entries = 0;
+                uint32_t Count = 0;
+                const size_t ListField = Spec.Lists + (Spec.Tabbed ? static_cast<size_t>(OnTab) * 4 : 0);
+                if (!Read(reinterpret_cast<uintptr_t>(Window) + ListField, List) || !List || !Read(List + 4, Entries) ||
+                    !Read(List + 8, Count) || Count > 512) continue;
+                for (uint32_t j = 0; j < Count; j++) {
+                    uintptr_t Record = 0, Item = 0;
+                    ItemStack Stack;
+                    if (!Read(Entries + j * 4, Record) || !Read(Record, Item) || !ReadItem(Item, Spec.Tabbed ? OnTab : -1, Stack)) continue;
+                    Seen++;
+                    if (const auto Value = StackValue(Stack)) {
+                        Total += *Value;
+                        Entry& Item = ByVnum[Stack.Vnum];
+                        Item.Vnum = Stack.Vnum;
+                        Item.Amount += Stack.Amount;
+                        Item.Value += *Value;
+                    }
+                }
+            }
+            for (const auto& [Vnum, Item] : ByVnum) Place.Top.push_back(Item);
+            if (i == std::size(Names) - 1) {
+                if (Seen) {
+                    LastStorage = Total;
+                    LastStorageTop = Place.Top;
+                }
+                Place.Known = LastStorage.has_value();
+                Place.Value = LastStorage.value_or(0);
+                Place.Top = LastStorageTop;
+            } else {
+                Place.Known = Window != nullptr;
+                Place.Value = Total;
+            }
+            Out.push_back(std::move(Place));
+        }
+
+        Source Me{L"Character (worn)", 0, true}, Partners{L"Partners", 0, true}, Pets{L"Pets", 0, true};
+        std::map<int, Entry> Worn, OfPartners, OfPets;
+        auto Add = [](std::map<int, Entry>& To, const int Vnum) {
+            const auto Unit = ValueRules::UnitValue(Vnum);
+            if (!Unit) return;
+            Entry& Item = To[Vnum];
+            Item.Vnum = Vnum;
+            Item.Amount++;
+            Item.Value += *Unit;
+        };
+        for (const int Vnum : Mates::MyItems()) Add(Worn, Vnum);
+        for (const Mates::Mate& Mate : Mates::All()) {
+            auto& To = Mate.Partner ? OfPartners : OfPets;
+            for (const int Vnum : Mate.Items) Add(To, Vnum);
+            if (const int Bound = Mates::BoundItem(Mate.Monster)) Add(To, Bound);
+        }
+        for (auto [Place, From] : {std::pair{&Me, &Worn}, std::pair{&Partners, &OfPartners}, std::pair{&Pets, &OfPets}}) {
+            for (const auto& [Vnum, Item] : *From) {
+                Place->Value += Item.Value;
+                Place->Top.push_back(Item);
+            }
+            Out.push_back(std::move(*Place));
+        }
+        for (Source& Place : Out) {
+            std::sort(Place.Top.begin(), Place.Top.end(), [](const Entry& A, const Entry& B) { return A.Value > B.Value; });
+        }
+        return Out;
+    }
+
+    void ShowBreakdown(const Source& Of) {
+        Requested = Of;
+        if (Requested->Top.size() > TopCount) Requested->Top.resize(TopCount);
+        RequestedNow = true;
     }
 }
