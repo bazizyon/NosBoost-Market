@@ -93,6 +93,7 @@ namespace InventoryOverlay {
             std::vector<Ranked> Top;
             std::vector<TEWLabel*> Portraits;
             std::vector<std::wstring> PortraitTexts;
+            std::vector<const TLBSWidget*> PortraitButtons;
         };
         Panel Panels[std::size(Specs)];
         Memory::RootLookup PanelLookups[] = {Memory::RootLookup(Specs[0].Class), Memory::RootLookup(Specs[1].Class),
@@ -489,6 +490,7 @@ namespace InventoryOverlay {
                     Show(Label, false);
                 }
                 State.Portraits.push_back(Label);
+                State.PortraitButtons.push_back(Button);
             }
             State.PortraitTexts.assign(State.Portraits.size(), L"");
         }
@@ -517,7 +519,8 @@ namespace InventoryOverlay {
                 Shown[FirstPet + i] = Mates::Value(Entry);
             }
             for (size_t i = 0; i < State.Portraits.size(); i++) {
-                const bool Visible = PriceView && Shown[i].has_value();
+                const TLBSWidget* Button = State.PortraitButtons[i];
+                const bool Visible = PriceView && Shown[i].has_value() && Button && Button->isVisible;
                 if (Visible) SetText(State.Portraits[i], State.PortraitTexts[i], *Shown[i] > 0 ? Compact(*Shown[i]) : std::wstring(NoValue));
                 Show(State.Portraits[i], Visible);
             }
@@ -614,9 +617,11 @@ namespace InventoryOverlay {
                 std::sort(State.Top.begin(), State.Top.end(), [](const Ranked& A, const Ranked& B) { return A.Value > B.Value; });
                 if (State.Top.size() > TopCount) State.Top.resize(TopCount);
             }
-            if (State.TotalShown != PriceView) {
-                State.TotalShown = PriceView;
-                Show(State.TotalLabel, PriceView);
+            const bool OffCharacterPage = !State.PortraitButtons.empty() && !(State.PortraitButtons[0] && State.PortraitButtons[0]->isVisible);
+            const bool TotalVisible = PriceView && !OffCharacterPage;
+            if (State.TotalShown != TotalVisible) {
+                State.TotalShown = TotalVisible;
+                Show(State.TotalLabel, TotalVisible);
                 if (!PriceView) {
                     for (TEWLabel* Label : State.Portraits) Show(Label, false);
                 }
