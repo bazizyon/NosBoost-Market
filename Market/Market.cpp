@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include "ModContract.h"
+#include "ModPinsClient.h"
 #include "Features.h"
 #include "ItemEditor.h"
 #include "TLBSWidget.h"
@@ -58,11 +59,13 @@ extern "C" {
         return Requirements;
     }
 
-    __declspec(dllexport) void ModStartup(ImGuiContext* Context, const ImGuiMemAllocFunc AllocFunc,
-                                          const ImGuiMemFreeFunc FreeFunc, void* AllocUserData, const ModHost* ModHost) {
+    __declspec(dllexport) void ModStart(ImGuiContext* Context, const ImGuiMemAllocFunc AllocFunc,
+                                        const ImGuiMemFreeFunc FreeFunc, void* AllocUserData, const ModHost* HostPtr,
+                                        const uint32_t HostSize) {
         ImGui::SetCurrentContext(Context);
         ImGui::SetAllocatorFunctions(AllocFunc, FreeFunc, AllocUserData);
-        Host = ModHost;
+        Host = HostPtr;
+        Pins::SetIcon(Host, "Market", 1046);
         MoveOldFiles();
         BazaarFilter::Startup(Host);
         CharacterValue::Startup(Host);
@@ -81,6 +84,7 @@ extern "C" {
     }
 
     __declspec(dllexport) void ModTick(const TLBSWidget*, TickContext) {
+        Pins::Tick();
         CharacterValue::Tick();
     }
 
