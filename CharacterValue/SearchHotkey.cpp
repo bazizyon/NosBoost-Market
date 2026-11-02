@@ -70,7 +70,7 @@ namespace SearchHotkey {
             const std::wstring Name = NameOf(HoveredItem);
             if (!Name.empty()) {
                 if (BazaarOpen) {
-                    FillSearchBox(Bazaar, Name);
+                    if (FillSearchBox(Bazaar, Name)) EventText::Show((Name + L" was filled in the NosBazaar search.").c_str());
                     Pending.clear();
                 } else {
                     Pending = Name;
