@@ -30,19 +30,18 @@ namespace ItemEditor {
         constexpr int16_t DropdownArrow = 17;
         constexpr int16_t TextNudge = -1;
 
-        constexpr int16_t PageTabsTop = 38;
-        constexpr int16_t PageShift = 32;
-        constexpr int16_t PickerTop = 42;
-        constexpr int16_t HeaderTop = 72;
+        constexpr int16_t PageTop = WidgetKit::GameTabsBottom + 3;
+        constexpr int16_t PickerTop = 6;
+        constexpr int16_t HeaderTop = 36;
         constexpr int16_t HeaderIcon = 32;
-        constexpr int16_t ValueTop = 112;
-        constexpr int16_t ValuedTop = 136;
-        constexpr int16_t AmountTop = 160;
-        constexpr int16_t FixedTop = 188;
+        constexpr int16_t ValueTop = 76;
+        constexpr int16_t ValuedTop = 100;
+        constexpr int16_t AmountTop = 124;
+        constexpr int16_t FixedTop = 152;
         constexpr int16_t FieldLabelWidth = 80;
 
-        constexpr int16_t MateTop = 216;
-        constexpr int16_t TabsTop = 248;
+        constexpr int16_t MateTop = 180;
+        constexpr int16_t TabsTop = 212;
         constexpr int16_t SectionTop = TabsTop + 30;
         constexpr int16_t SectionAddOffset = 20;
         constexpr int16_t SectionRowsOffset = 48;
@@ -53,7 +52,8 @@ namespace ItemEditor {
         constexpr int16_t StatusTop = RandomTop + 26;
         constexpr int16_t TableTop = StatusTop + 26;
         constexpr int16_t SearchTop = TableTop + 26;
-        constexpr uint16_t WindowHeight = SearchTop + 32;
+        constexpr uint16_t PagesHeight = SearchTop + 32;
+        constexpr uint16_t WindowHeight = PageTop + PagesHeight;
 
         constexpr int16_t CountWidth = 40;
         constexpr int16_t IconSize = 18;
@@ -106,9 +106,9 @@ namespace ItemEditor {
         constexpr int ValuePage = 1;
         constexpr int TotalsPage = 2;
         TLBSWidget* Pages[PageCount]{};
-        WidgetKit::Tab PageTabs[TabCount]{};
+        WidgetKit::GameTab PageTabs[TabCount]{};
         constexpr int TotalRows = 10;
-        constexpr int16_t TotalsTop = 112, TotalRowHeight = 20;
+        constexpr int16_t TotalsTop = 44, TotalRowHeight = 20;
         TEWLabel* TotalNames[TotalRows]{};
         TEWLabel* TotalValues[TotalRows]{};
         TEWLabel* GrandName = nullptr;
@@ -586,7 +586,7 @@ namespace ItemEditor {
             TotalsFrame = 0;
             const int Tab = Index == TotalsPage ? ValuePage : Index;
             for (int i = 0; i < PageCount; i++) Show(Pages[i], i == Index);
-            for (int i = 0; i < TabCount; i++) WidgetKit::SetTabActive(PageTabs[i], i == Tab);
+            for (int i = 0; i < TabCount; i++) WidgetKit::SetGameTabOpen(PageTabs[i], i == Tab);
             if (Index != 1) CloseDropdowns();
         }
 
@@ -653,7 +653,7 @@ namespace ItemEditor {
 
         void BuildTotalsPage(TLBSWidget* Page) {
             constexpr int16_t ValueWidth = 110;
-            AddBlueButton(Page, Pad, PageTabsTop + PageShift + 4, 70, L"Back", &OnPageTab,
+            AddBlueButton(Page, Pad, PickerTop, 70, L"Back", &OnPageTab,
                           reinterpret_cast<void*>(static_cast<intptr_t>(ValuePage)), nullptr);
             for (int i = 0; i < TotalRows; i++) {
                 const auto Y = static_cast<int16_t>(TotalsTop + i * TotalRowHeight);
@@ -745,8 +745,7 @@ namespace ItemEditor {
         }
 
         void BuildWindow(TLBSWidget* Root) {
-            const WidgetKit::WindowDesc Desc{WidgetKit::WindowStyle::Plain, 240, 100, WindowWidth,
-                                             static_cast<uint16_t>(WindowHeight + PageShift), L"Market", true};
+            const WidgetKit::WindowDesc Desc{WidgetKit::WindowStyle::Plain, 240, 100, WindowWidth, WindowHeight, L"Market", true};
             Window = WidgetKit::CreateGameWindow(Host, Desc);
             WidgetKit::CloseOnEscape(Host, Window);
             if (!Window) return;
@@ -756,15 +755,13 @@ namespace ItemEditor {
             for (int i = 0; i < PageCount; i++) {
                 Pages[i] = Widget::Create<TLBSWidget>(Host);
                 if (!Pages[i]) continue;
-                Place(Pages[i], 0, i == 1 ? PageShift : 0, WindowWidth, static_cast<int16_t>(WindowHeight + (i == 1 ? 0 : PageShift)));
+                Place(Pages[i], 0, PageTop, WindowWidth, PagesHeight);
                 Attach(Window, Pages[i]);
             }
-            constexpr int16_t PageTabWidth = (ContentWidth - 6) / 2;
             const wchar_t* PageNames[] = {L"Bazaar Filter", L"Character Value"};
             for (int i = 0; i < TabCount; i++) {
-                PageTabs[i] = WidgetKit::CreateTab(Host, static_cast<int16_t>(Pad + i * (PageTabWidth + 6)), PageTabsTop, PageTabWidth,
-                                                   PageNames[i], &OnPageTab, reinterpret_cast<void*>(static_cast<intptr_t>(i)));
-                Attach(Window, PageTabs[i].Button);
+                PageTabs[i] = WidgetKit::CreateGameTab(Host, Window, i, TabCount, PageNames[i], &OnPageTab,
+                                                       reinterpret_cast<void*>(static_cast<intptr_t>(i)), WidgetKit::GameTabEdge::Top);
             }
             if (Pages[0]) BuildBazaarFilterPage(Pages[0]);
             if (Pages[TotalsPage]) BuildTotalsPage(Pages[TotalsPage]);
