@@ -5,6 +5,7 @@
 #include "ModPinsClient.h"
 #include "Features.h"
 #include "ItemEditor.h"
+#include "ValueRules.h"
 #include "TLBSWidget.h"
 #include "TEWLabel.h"
 #include "TEWEditWidget.h"
@@ -90,5 +91,15 @@ extern "C" {
 
     __declspec(dllexport) void ModToggleMainWindow() {
         ItemEditor::Toggle();
+    }
+
+    __declspec(dllexport) bool MarketUnitValue(const int Vnum, int64_t* Value) {
+        const std::optional<int64_t> Found = ValueRules::UnitValue(Vnum);
+        if (Found && Value) *Value = *Found;
+        return Found.has_value();
+    }
+
+    __declspec(dllexport) uint32_t MarketValueRevision() {
+        return ValueRules::Revision();
     }
 }
