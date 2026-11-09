@@ -189,6 +189,7 @@ namespace CharacterValue {
         HoverHint::Shutdown();
         InventoryOverlay::Shutdown();
         BazaarLog::CloseLog();
+        ValueRules::StopWatching();
         Host = nullptr;
     }
 

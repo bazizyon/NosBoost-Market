@@ -15,6 +15,7 @@ namespace ValueRules {
     };
 
     void Refresh();
+    void StopWatching();
     std::optional<Value> Find(int Vnum);
     std::optional<int64_t> UnitValue(int Vnum);
 

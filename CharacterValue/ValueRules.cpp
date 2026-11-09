@@ -305,8 +305,33 @@ namespace ValueRules {
         }
     }
 
+    namespace {
+        HANDLE Watch = INVALID_HANDLE_VALUE;
+        bool Checked = false;
+    }
+
+    void StopWatching() {
+        if (Watch != INVALID_HANDLE_VALUE) FindCloseChangeNotification(Watch);
+        Watch = INVALID_HANDLE_VALUE;
+        Checked = false;
+    }
+
     void Refresh() {
         bool Changed = false;
+        if (BazaarLog::Revision() != SeenMarket) {
+            SeenMarket = BazaarLog::Revision();
+            Changed = true;
+        }
+        if (Watch == INVALID_HANDLE_VALUE) {
+            Watch = FindFirstChangeNotificationW(Paths::DataDir().c_str(), FALSE, FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME);
+        }
+        const bool Written = Watch != INVALID_HANDLE_VALUE && WaitForSingleObject(Watch, 0) == WAIT_OBJECT_0;
+        if (Written) FindNextChangeNotification(Watch);
+        if (Checked && !Written && Watch != INVALID_HANDLE_VALUE) {
+            if (Changed) CurrentRevision++;
+            return;
+        }
+        Checked = true;
         if (const auto Time = TimeOf(RulesPath()); !RulesLoaded || Time != RulesTime) {
             LoadRules();
             RulesTime = TimeOf(RulesPath());
@@ -343,10 +368,6 @@ namespace ValueRules {
         if (const auto Time = TimeOf(ValuesPath()); Time != ValuesTime) {
             LoadValues();
             ValuesTime = Time;
-            Changed = true;
-        }
-        if (BazaarLog::Revision() != SeenMarket) {
-            SeenMarket = BazaarLog::Revision();
             Changed = true;
         }
         if (Changed) CurrentRevision++;
