@@ -47,6 +47,7 @@ namespace WidgetKit {
             void* Argument = nullptr;
         };
 
+        ~Dropdown();
         static Dropdown* Create(const ModHost* Host, const Desc& Desc);
 
         TLBSWidget* Widget() const { return Root; }
@@ -86,6 +87,8 @@ namespace WidgetKit {
         TEWGraphicButtonWidget* PrevPage = nullptr;
         TEWGraphicButtonWidget* NextPage = nullptr;
         TEWLabel* PageLabel = nullptr;
+        // dark strip behind the arrows and "1-8 / 20", so text under the open list doesn't show through
+        TEWControlWidget* PageBack = nullptr;
 
         std::vector<std::wstring> Items;
         std::vector<int16_t> Icons;
