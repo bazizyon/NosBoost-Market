@@ -23,6 +23,8 @@ FetchContent_MakeAvailable(imgui)
 add_library(Market SHARED
         Market/Market.cpp
         BazaarFilter/BazaarFilter.cpp
+        BazaarFilter/MarketDamage.cpp
+        BazaarFilter/DamageHint.cpp
         BazaarFilter/CardFilter.cpp
         BazaarFilter/ItemIcons.cpp
         BazaarFilter/ShellAttributes.cpp

@@ -17,9 +17,14 @@
 #include "ItemIcons.h"
 #include "ShellAttributes.h"
 #include "ShellFilter.h"
+#include "MarketDamage.h"
+#include "DamageHint.h"
 
 #include <algorithm>
+#include <cmath>
+#include <chrono>
 #include <cwchar>
+#include <format>
 #include <string>
 #include <variant>
 #include <vector>
@@ -234,6 +239,10 @@ namespace {
     void Place(TLBSWidget* Widget, const int16_t X, const int16_t Y, const int16_t Width, const int16_t Height) {
         if (Widget) Widget->rect = {X, Y, static_cast<int16_t>(X + Width), static_cast<int16_t>(Y + Height)};
     }
+
+    constexpr int16_t SpGroupX = 63;
+    constexpr int16_t SpUpgradeX = 139;
+    constexpr int16_t SpUpgradeWidth = 36;
 
     TEWLabel* AddLabel(TLBSWidget* Parent, const int16_t X, const int16_t TextY, const int16_t Width,
                        const uint8_t Alignment, const wchar_t* Text) {
@@ -751,6 +760,287 @@ namespace {
         return (std::max<int>(1, Bazaar->currentPage) - 1) % PagesPerSearch * ResultsPerPage;
     }
 
+    TEWGraphicButtonWidget* PriceHits[ResultsPerPage]{};
+    int PriceRow = -1;
+    int CopiedRow = -1;
+    std::wstring CopiedPrice;
+
+    bool ToClipboard(const std::wstring& Text) {
+        if (Text.empty() || !OpenClipboard(nullptr)) return false;
+        EmptyClipboard();
+        const size_t Bytes = (Text.size() + 1) * sizeof(wchar_t);
+        bool Done = false;
+        if (HGLOBAL Memory = GlobalAlloc(GMEM_MOVEABLE, Bytes)) {
+            if (void* Data = GlobalLock(Memory)) {
+                std::memcpy(Data, Text.c_str(), Bytes);
+                GlobalUnlock(Memory);
+                Done = SetClipboardData(CF_UNICODETEXT, Memory) != nullptr;
+            }
+            if (!Done) GlobalFree(Memory);
+        }
+        CloseClipboard();
+        return Done;
+    }
+
+    void __cdecl OnPriceClick(void* Argument) {
+        if (!Bazaar || Bazaar->isLoading) return;
+        const int Index = FirstListingOnPage() + static_cast<int>(reinterpret_cast<intptr_t>(Argument));
+        if (Index < 0 || Index >= static_cast<int>(Listings.size())) return;
+        const std::wstring Price = std::to_wstring(Listings[Index].salePrice);
+        if (!ToClipboard(Price)) return;
+        CopiedRow = static_cast<int>(reinterpret_cast<intptr_t>(Argument));
+        CopiedPrice = Price;
+    }
+
+    bool HitHovered(const TEWGraphicButtonWidget* Hit) {
+        if (!Hit || !Hit->hovered) return false;
+        for (const TLBSWidget* At = Hit; At; At = At->parent) {
+            if (!At->isVisible) return false;
+        }
+        return true;
+    }
+
+    void FindPriceRow() {
+        PriceRow = -1;
+        if (Bazaar->isLoading || !Bazaar->isVisible || Bazaar->currentTab != NBTab::Buy) return;
+        const int First = FirstListingOnPage();
+        for (int Row = 0; Row < ResultsPerPage; Row++) {
+            if (HitHovered(PriceHits[Row]) && First + Row < static_cast<int>(Listings.size())) PriceRow = Row;
+        }
+        if (PriceRow != CopiedRow) CopiedRow = -1;
+    }
+
+    void ShowPriceHint(const TickContext& Context) {
+        if (PriceRow < 0 || !DamageHoverHint::Create(CachedHost, AttachedRoot)) return;
+        DamageHoverHint::Show({L"Price per unit", CopiedRow == PriceRow ? L"Copied " + CopiedPrice + L", paste it with Ctrl+V."
+                                                                       : std::wstring(L"Click to copy it.")},
+                              Context.mouseX, Context.mouseY);
+    }
+
+    int32_t ResultColumnsEnd(const TLBSWidget* BuyTab);
+
+    void CreatePriceCopy() {
+        TLBSWidget* BuyTab = Bazaar->buyTab;
+        const TLBSWidget* Header = Bazaar->columnHeaders[2];
+        if (!BuyTab || !BuyTab->childrenList || !Header) return;
+        for (int Row = 0; Row < ResultsPerPage; Row++) {
+            const TNTIconWidget* Icon = Bazaar->GetIconWidget(Row);
+            if (!Icon) continue;
+            auto* Hit = Widget::Create<TEWGraphicButtonWidget>(CachedHost);
+            if (!Hit) continue;
+            delete[] Hit->imageData.atlasFrames;
+            Hit->imageData.imageName = 1593835585;
+            Hit->imageData.frameCount = 3;
+            Hit->imageData.atlasFrames = new AtlasFrame[3]{{0, 0, 1, 1}, {0, 0, 1, 1}, {0, 0, 1, 1}};
+            Hit->drawMode = 0;
+            Hit->color = Color(0, 255, 255, 255);
+            Hit->rect = {Header->rect.left, Icon->rect.top, Header->rect.right, Icon->rect.bottom};
+            WidgetKit::SetOnClick(Hit, &OnPriceClick, reinterpret_cast<void*>(static_cast<intptr_t>(Row)));
+            Attach(BuyTab, Hit);
+            PriceHits[Row] = Hit;
+        }
+        int32_t Next = ResultColumnsEnd(BuyTab) + 1;
+        if (Next <= 0) return;
+        for (TEWGraphicButtonWidget* Hit : PriceHits) {
+            if (Hit) BuyTab->childrenList->move_to_index(Hit, static_cast<uint32_t>(Next++));
+        }
+    }
+
+    TEWButtonWidget* DamageToggle = nullptr;
+    TEWLabel* DamageRows[ResultsPerPage]{};
+    bool DamageMode = false;
+    bool HitsMode = false;
+    int DamagePage = -1;
+    std::wstring AmountCaption;
+    DamageSimulation::Result DamageResults[ResultsPerPage]{};
+    bool DamageClickDown = false;
+    std::optional<DamageSimulation::Item> DamageItem;
+    uint32_t DamageListVersion = 0;
+    std::chrono::steady_clock::time_point NextDamageRefresh{};
+
+    bool OverWidget(const TLBSWidget* Widget, const TickContext& Context) {
+        if (!Widget || !Widget->isVisible) return false;
+        int X = 0, Y = 0;
+        for (const TLBSWidget* At = Widget; At; At = At->parent) {
+            X += At->rect.left;
+            Y += At->rect.top;
+        }
+        return Context.mouseX >= X && Context.mouseX < X + Widget->rect.right - Widget->rect.left
+            && Context.mouseY >= Y && Context.mouseY < Y + Widget->rect.bottom - Widget->rect.top;
+    }
+
+    const wchar_t* DamageCaption() { return !DamageMode ? L"Damage: off" : HitsMode ? L"Damage: hits" : L"Damage: %"; }
+
+    void __cdecl OnDamageToggle(void*) {
+        if (!DamageMode) DamageMode = true, HitsMode = false;
+        else if (!HitsMode) HitsMode = true;
+        else DamageMode = HitsMode = false;
+        DamageToggle->SetCaption(DamageCaption());
+        NextDamageRefresh = {};
+        DamageHoverHint::Hide();
+    }
+
+    void __cdecl OnOpenDamageCalc(void*) {
+        if (!DamageItem || !CachedHost || !CachedHost->GetModExport) return;
+        const auto Preview = reinterpret_cast<DamageSimulation::PreviewFn>(
+            CachedHost->GetModExport("DamageCalc", DamageSimulation::PreviewExport));
+        if (Preview) Preview(&*DamageItem, sizeof(*DamageItem));
+    }
+
+    TEWButtonWidget* DamageButton(TLBSWidget* Parent, int16_t X, int16_t Y, int16_t Width,
+                                   const wchar_t* Caption, WidgetKit::ClickFn Click) {
+        auto* Button = Widget::Create<TEWButtonWidget>(CachedHost);
+        if (!Button) return nullptr;
+        Button->rect.left = X;
+        Button->rect.top = Y;
+        Button->SetWidth(Width);
+        Button->SetCaption(Caption);
+        WidgetKit::SetOnClick(Button, Click, nullptr);
+        Attach(Parent, Button);
+        return Button;
+    }
+
+    void CreateDamagePreview() {
+        if (!Bazaar->buyTab || !AttachedRoot) return;
+        DamageToggle = DamageButton(Bazaar->buyTab, 620, 94,
+            84, DamageCaption(), &OnDamageToggle);
+        if (DamageToggle && Bazaar->buyTab->childrenList) {
+            auto* Children = Bazaar->buyTab->childrenList;
+            const int HeaderIndex = Children->index_of(Bazaar->columnHeaders[1]);
+            if (HeaderIndex >= 0) Children->move_to_index(DamageToggle, static_cast<uint32_t>(HeaderIndex + 1));
+        }
+        const auto* Header = Bazaar->columnHeaders[1];
+        if (Header && Header->labelText) AmountCaption = Header->labelText;
+        const auto& Column = Header ? Header->rect : Bazaar->amountColumn->rect;
+        const auto Left = static_cast<int16_t>(Column.left + 25);
+        for (int Row = 0; Row < ResultsPerPage; ++Row) {
+            if (const auto* Icon = Bazaar->GetIconWidget(Row)) {
+                DamageRows[Row] = AddLabel(Bazaar->buyTab, Left, static_cast<int16_t>(Icon->rect.top + 12),
+                    static_cast<int16_t>(Column.right - Left), 3, L"");
+                if (auto* Label = DamageRows[Row]) {
+                    Label->fontStyle = 2;
+                    Label->yPosition += 4;
+                    auto* Children = Bazaar->buyTab->childrenList;
+                    const int Index = Children->index_of(Bazaar->GetResultBar(Row));
+                    if (Index >= 0) Children->move_to_index(Label, static_cast<uint32_t>(Index + 1));
+                }
+                Show(DamageRows[Row], false);
+            }
+        }
+    }
+
+    void TickDamagePreview(const TickContext& Context) {
+        if (!DamageToggle) return;
+        const bool Buying = Bazaar->isVisible && Bazaar->currentTab == NBTab::Buy;
+        Show(DamageToggle, Buying);
+        if (auto* Header = Bazaar->columnHeaders[1]; Header && !AmountCaption.empty()) {
+            const wchar_t* Caption = Buying && DamageMode ? L"Damage diff." : AmountCaption.c_str();
+            if (!Header->labelText || std::wstring_view(Header->labelText) != Caption) Header->SetText(Caption);
+        }
+        if (!Buying || !DamageMode) {
+            for (int Row = 0; Row < ResultsPerPage; ++Row) {
+                Show(DamageRows[Row], false);
+            }
+            DamagePage = -1;
+            if (PriceRow < 0) DamageHoverHint::Hide();
+            return;
+        }
+        if (DamageListVersion != ListingsVersion || DamagePage != static_cast<int>(Bazaar->currentPage) || Bazaar->isLoading) {
+            DamagePage = static_cast<int>(Bazaar->currentPage);
+            DamageListVersion = ListingsVersion;
+            DamageItem.reset();
+            NextDamageRefresh = {};
+        }
+        const auto Now = std::chrono::steady_clock::now();
+        const int First = FirstListingOnPage();
+        if (Now >= NextDamageRefresh) {
+        NextDamageRefresh = Now + std::chrono::milliseconds(250);
+        const auto Compare = CachedHost->GetModExport ? reinterpret_cast<DamageSimulation::SimulateFn>(
+            CachedHost->GetModExport("DamageCalc", DamageSimulation::SimulateExport)) : nullptr;
+        for (int Row = 0; Row < ResultsPerPage; ++Row) {
+            auto* Label = DamageRows[Row];
+            const int Index = First + Row;
+            if (!Label) continue;
+            auto Listing = !Bazaar->isLoading && Index >= 0 && Index < static_cast<int>(Listings.size())
+                ? MarketDamage::Find(Listings[Index].itemID) : std::nullopt;
+            if (!Listing) { Show(Label, false); continue; }
+            auto& RowResult = DamageResults[Row];
+            RowResult = {};
+            bool Answered = Compare && Compare(&*Listing, sizeof(*Listing), &RowResult, sizeof(RowResult));
+            if (Compare && !Answered) Answered = Compare(&*Listing, sizeof(*Listing), &RowResult, DamageSimulation::ResultSizeV1);
+            const bool Available = Answered && RowResult.status != DamageSimulation::Unavailable;
+            const double Delta = RowResult.percent;
+            const bool HitsKnown = Available && RowResult.baselineHits > 0 && RowResult.candidateHits > 0;
+            const int Saved = HitsKnown ? RowResult.baselineHits - RowResult.candidateHits : 0;
+            if (HitsMode && HitsKnown && Saved != 0) {
+                Label->textColor = Saved >= 3 ? Color(255, 255, 221, 76) : Saved == 2 ? Color(255, 78, 242, 224)
+                    : Saved > 0 ? Color(255, 115, 249, 89) : Color(255, 198, 130, 143);
+                const auto Text = std::format(L"{:+d} hit{}", -Saved, Saved == 1 || Saved == -1 ? L"" : L"s");
+                if (!Label->labelText || Text != Label->labelText) Label->SetText(Text.c_str());
+                Show(Label, true);
+                continue;
+            }
+            Label->textColor = !Available ? Color(255, 178, 178, 178)
+                : HitsMode && HitsKnown ? Color(255, 150, 150, 150)
+                : Delta >= 50 ? Color(255, 255, 221, 76)
+                : Delta >= 25 ? Color(255, 78, 242, 224)
+                : Delta >= 10 ? Color(255, 115, 249, 89)
+                : Delta > 0 ? Color(255, 140, 224, 159)
+                : Delta <= -25 ? Color(255, 198, 130, 143)
+                : Delta < 0 ? Color(255, 187, 156, 167)
+                : Color(255, 225, 231, 250);
+            const auto Caption = Available ? std::format(L"{}{:+.1f}%", RowResult.status == DamageSimulation::Incomplete ? L"~" : L"", RowResult.percent) : L"—";
+            if (!Label->labelText || Caption != Label->labelText) Label->SetText(Caption.c_str());
+            Show(Label, true);
+        }
+        }
+        int Hovered = -1;
+        for (int Row = 0; Row < ResultsPerPage; ++Row) {
+            if (OverWidget(DamageRows[Row], Context)) { Hovered = Row; break; }
+        }
+        const bool Click = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+        const bool Open = Click && !DamageClickDown;
+        DamageClickDown = Click;
+        if (Hovered < 0 || Bazaar->isLoading || First + Hovered >= static_cast<int>(Listings.size())) {
+            if (PriceRow < 0) DamageHoverHint::Hide();
+            return;
+        }
+        const auto& Result = DamageResults[Hovered];
+        const bool Valid = Result.status != DamageSimulation::Unavailable;
+        std::vector<std::wstring> Lines;
+        Lines.push_back(Valid ? std::wstring(Result.skill) + L" on " + Result.target : L"Damage comparison");
+        if (Valid && Result.monsterCount > 1) {
+            Lines.front() = std::wstring(Result.skill) + L" on " + std::to_wstring(Result.monsterCount) + L" monsters";
+            const int Shown = std::min<int>(Result.monsterCount, 8);
+            for (int m = 0; m < Shown; ++m) {
+                const auto& M = Result.monsters[m];
+                const double Change = M.baseline > 0 ? (M.candidate / M.baseline - 1) * 100 : 0;
+                std::wstring Line = std::format(L"{}: {:.0f} → {:.0f} ({:+.1f}%)", M.name, M.baseline, M.candidate, Change);
+                if (M.hp > 0 && M.baseline > 0 && M.candidate > 0)
+                    Line += std::format(L", {} → {} hits", static_cast<int>(std::ceil(M.hp / M.baseline)), static_cast<int>(std::ceil(M.hp / M.candidate)));
+                Lines.push_back(Line);
+            }
+            if (Result.monsterCount > Shown) Lines.push_back(std::format(L"and {} more", Result.monsterCount - Shown));
+        }
+        if (Valid) {
+            Lines.push_back(std::format(L"Average {:.0f} → {:.0f} ({:+.1f}%)", Result.baseline, Result.candidate, Result.percent));
+            if (Result.baselineHits > 0 && Result.candidateHits > 0)
+                Lines.push_back(std::format(L"Hits to kill {}: {} → {}", Result.monsterCount > 1 ? L"all" : L"it", Result.baselineHits, Result.candidateHits));
+            else if (HitsMode) Lines.push_back(L"Hits unknown: target each monster once so its HP is known");
+            const auto& A = Result.baselineOutcomes[0];
+            const auto& B = Result.candidateOutcomes[0];
+            if (Result.candidateSkill != Result.baselineSkill) Lines.push_back(L"Edited attack · " + std::wstring(Result.comparedSkill));
+            else if (A.chance > 0 && B.chance > 0) Lines.push_back(std::format(L"Normal {}–{} → {}–{}", A.min, A.max, B.min, B.max));
+        }
+        if (Result.message[0]) Lines.emplace_back(Result.message);
+        Lines.emplace_back(L"Click the percentage to open in DamageCalc");
+        if (DamageHoverHint::Create(CachedHost, AttachedRoot)) DamageHoverHint::Show(Lines, Context.mouseX, Context.mouseY);
+        if (Open) {
+            DamageItem = MarketDamage::Find(Listings[First + Hovered].itemID);
+            OnOpenDamageCalc(nullptr);
+        }
+    }
+
     template <typename MatchFn>
     void ApplyRowLooks(const bool Filtering, MatchFn&& IsMatch) {
         const int First = FirstListingOnPage();
@@ -877,7 +1167,7 @@ namespace {
             const Rect& Area = ItemIcon->rect;
 
             SpRowInfo& Sp = SpRows[i];
-            Sp.Group = AddRowGroup(BuyTab, 63, static_cast<int16_t>(Area.top + 4), 237);
+            Sp.Group = AddRowGroup(BuyTab, SpGroupX, static_cast<int16_t>(Area.top + 4), 237);
             if (Sp.Group) {
                 for (int s = 0; s < 4; s++) {
                     const auto X = static_cast<int16_t>(s % 2 * 44);
@@ -889,7 +1179,7 @@ namespace {
                 if (TEWLabel* Label = AddLabel(Sp.Group, 92, 20, 28, 1, L"PvP")) Label->textColor = HeaderColor;
                 Sp.PvE = AddRowLabel(Sp.Group, 120, 0, 30);
                 Sp.PvP = AddRowLabel(Sp.Group, 120, 20, 30);
-                Sp.Upgrade = AddRowLabel(Sp.Group, 160, 10, 40, 3);
+                Sp.Upgrade = AddRowLabel(Sp.Group, SpUpgradeX, 10, SpUpgradeWidth, 3);
             }
 
             PspRowInfo& Psp = PspRows[i];
@@ -991,7 +1281,7 @@ namespace {
         }
         if (!Bazaar) return;
         SetColumnHidden(reinterpret_cast<TLBSWidget*>(Bazaar->itemNameColumn), NameColumnHiddenByUs, false);
-        SetColumnHidden(reinterpret_cast<TLBSWidget*>(Bazaar->amountColumn), AmountColumnHiddenByUs, false);
+        SetColumnHidden(reinterpret_cast<TLBSWidget*>(Bazaar->amountColumn), AmountColumnHiddenByUs, DamageMode && Bazaar->isVisible && Bazaar->currentTab == NBTab::Buy);
     }
 
     void TrackSearches() {
@@ -1031,7 +1321,7 @@ namespace {
             AnyPsp |= Psp != nullptr;
         }
         SetColumnHidden(reinterpret_cast<TLBSWidget*>(Bazaar->itemNameColumn), NameColumnHiddenByUs, AnySp);
-        SetColumnHidden(reinterpret_cast<TLBSWidget*>(Bazaar->amountColumn), AmountColumnHiddenByUs, AnySp || AnyPsp);
+        SetColumnHidden(reinterpret_cast<TLBSWidget*>(Bazaar->amountColumn), AmountColumnHiddenByUs, DamageMode);
     }
 
     void ToggleFilter() {
@@ -1084,6 +1374,17 @@ namespace {
         return true;
     }
 
+    void ForgetFilterControls() {
+        for (auto& Panel : Panels) {
+            for (auto& Slot : Panel.Slots) {
+                delete Slot.Picker;
+                delete Slot.Type;
+                Slot.Picker = nullptr;
+                Slot.Type = nullptr;
+            }
+        }
+    }
+
     void Detach(TLBSWidget* Widget) {
         if (!Widget) return;
         Widget->isVisible = false;
@@ -1103,6 +1404,13 @@ namespace BazaarFilter {
     }
 
     void Shutdown() {
+        DamageMode = false;
+        if (Bazaar) {
+            SetColumnHidden(reinterpret_cast<TLBSWidget*>(Bazaar->amountColumn), AmountColumnHiddenByUs, false);
+            if (auto* Header = Bazaar->columnHeaders[1]; Header && Header->labelText &&
+                std::wstring_view(Header->labelText) == L"Damage diff." && !AmountCaption.empty())
+                Header->SetText(AmountCaption.c_str());
+        }
         ClearRowLooks();
         HideCardRows();
         for (int i = 0; i < ResultsPerPage; i++) {
@@ -1114,7 +1422,13 @@ namespace BazaarFilter {
         }
         Detach(FilterButton);
         FilterButton = nullptr;
+        for (auto*& Label : DamageRows) { Detach(Label); Label = nullptr; }
+        for (auto*& Hit : PriceHits) { Detach(Hit); Hit = nullptr; }
+        Detach(DamageToggle);
+        DamageHoverHint::Destroy();
+        DamageToggle = nullptr;
         Detach(Window);
+        ForgetFilterControls();
         Window = nullptr;
         Bazaar = nullptr;
         AttachedRoot = nullptr;
@@ -1127,13 +1441,22 @@ namespace BazaarFilter {
         Raiser.Tick(Window, tickContext);
         if (!tickContext.isPlayerLoaded) {
             Show(Window, false);
+            DamageHoverHint::Hide();
             return;
         }
 
         if (Root != AttachedRoot) {
+            DamageHoverHint::Destroy(false);
+            ForgetFilterControls();
             Window = nullptr;
             Bazaar = nullptr;
             FilterButton = nullptr;
+            std::fill(std::begin(DamageRows), std::end(DamageRows), nullptr);
+            std::fill(std::begin(PriceHits), std::end(PriceHits), nullptr);
+            PriceRow = -1;
+            CopiedRow = -1;
+            DamageToggle = nullptr;
+            DamageItem.reset();
             std::fill(std::begin(RowLooks), std::end(RowLooks), RowLook::Plain);
             std::fill(std::begin(BuyHiddenByUs), std::end(BuyHiddenByUs), false);
             std::fill(std::begin(SpRows), std::end(SpRows), SpRowInfo{});
@@ -1149,8 +1472,13 @@ namespace BazaarFilter {
         if (Bazaar && !FilterButton) {
             CreateFilterButton();
             CreateCardRows();
+            CreateDamagePreview();
+            CreatePriceCopy();
         }
         if (Bazaar) TrackSearches();
+        if (Bazaar) FindPriceRow();
+        if (Bazaar) TickDamagePreview(tickContext);
+        if (Bazaar) ShowPriceHint(tickContext);
 
         if (!Window || !Bazaar) {
             CachedHost->ReportStatus(ModHealthLevel::Broken, !Window ? "Couldn't create the filter window."
