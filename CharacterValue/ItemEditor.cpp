@@ -723,7 +723,7 @@ namespace ItemEditor {
                 const auto& Source = Sources[i];
                 Everything += Source.Known ? Source.Value : 0;
                 SetTotal(TotalNames[i], TotalTexts[2 * i], Source.Name, PlainColor);
-                SetTotal(TotalValues[i], TotalTexts[2 * i + 1], Source.Known ? Grouped(Source.Value) : std::wstring(L"not opened yet"),
+                SetTotal(TotalValues[i], TotalTexts[2 * i + 1], Source.Known ? Grouped(Source.Value) : std::wstring(Source.Name == L"Gold" ? L"after next gold change" : L"not opened yet"),
                          Source.Known ? ValueColor : HintColor);
             }
             SetTotal(GrandValue, TotalTexts[2 * TotalRows], Grouped(Everything), ValueColor);

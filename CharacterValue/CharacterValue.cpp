@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include "ModContract.h"
+#include "../BazaarFilter/MarketDamage.h"
 #include "Features.h"
 #include "TLBSWidget.h"
 #include "TEWLabel.h"
@@ -43,8 +44,10 @@ namespace {
     };
 
     void OnRawPacket(const char* Packet, const bool IsSend) {
+        MarketDamage::OnPacket(Packet, IsSend);
         BazaarLog::OnRawPacket(Packet, IsSend);
         Mates::OnRawPacket(Packet, IsSend);
+        InventoryOverlay::OnRawPacket(Packet, IsSend);
     }
 
     std::string Utf8(const std::wstring& Text) {

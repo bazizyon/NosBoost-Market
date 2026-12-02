@@ -39,9 +39,9 @@ namespace InventoryOverlay {
             const wchar_t* TopTitle;
         };
 
-        constexpr int16_t ButtonSize = 22, ButtonX = 271 - 4 - ButtonSize, ButtonY = 5;
+        constexpr int16_t ButtonSize = 22, ButtonX = 92, ButtonY = 5;
         constexpr PanelSpec Specs[] = {
-            {"TNTCharacterInventoryInfoWidget", 0xF0, 60, 0x228, true, 0x220, 146, ButtonX - 6, ButtonY + 5, L"Most valuable in this tab"},
+            {"TNTCharacterInventoryInfoWidget", 0x108, 60, 0x240, true, 0x238, 32, 150, 490, L"Most valuable in this tab"},
             {"TNTRaidInventoryInfoWidget", 0xD0, 28, 0x144, false, 0, 150, 297 - 6, 11, L"Most valuable in the raid inventory"},
             {"TNTRiderInventoryInfoWidget", 0, 0, 0x124, false, 0, 100, 203, 11, L"Most valuable in the mount inventory"},
             {"TNTCardInventoryInfoWidget", 0, 0, 0x124, false, 0, 100, 203, 11, L"Most valuable in the card inventory"},
@@ -146,6 +146,8 @@ namespace InventoryOverlay {
         TNTIconWidget* SlotIcon(const PanelSpec& Spec, const Panel& State, const int Index) {
             uintptr_t Icon = 0;
             Read(reinterpret_cast<uintptr_t>(State.Window) + Spec.Slots + Index * 4, Icon);
+            auto* Widget = reinterpret_cast<TLBSWidget*>(Icon);
+            if (!Widget || !IsClass(Widget, TNTIconWidget::ClassName)) return nullptr;
             return reinterpret_cast<TNTIconWidget*>(Icon);
         }
 
@@ -476,7 +478,12 @@ namespace InventoryOverlay {
                                                   static_cast<int16_t>(Icon->rect.right - Icon->rect.left - 2), 1);
                 Show(State.SlotLabels[i], false);
             }
-            State.TotalLabel = CreateLabel(Window, Spec.TotalLeft, Spec.TotalTextY, static_cast<int16_t>(Spec.TotalRight - Spec.TotalLeft), 2);
+            State.TotalLabel = CreateLabel(Window, Spec.TotalLeft, Spec.TotalTextY, static_cast<int16_t>(Spec.TotalRight - Spec.TotalLeft),
+                                           Index == MainPanel ? 0 : 2);
+            if (Index == MainPanel && State.TotalLabel) {
+                State.TotalLabel->yPosition = 0;
+                State.TotalLabel->lineSpacing = 15;
+            }
             Show(State.TotalLabel, false);
 
             if (Index != ProfilePanel) return;
@@ -667,6 +674,15 @@ namespace InventoryOverlay {
         return Panels[MainPanel].Window;
     }
 
+    namespace {
+        std::optional<int64_t> CarriedGold;
+    }
+
+    void OnRawPacket(const char* Packet, const bool IsSend) {
+        if (IsSend || std::strncmp(Packet, "gold ", 5) != 0) return;
+        CarriedGold = std::strtoll(Packet + 5, nullptr, 10);
+    }
+
     std::vector<Source> Totals() {
         constexpr const wchar_t* Names[] = {L"Inventory", L"Raid inventory", L"Mount inventory", L"Card inventory",
                                             L"Costume inventory", L"Storage"};
@@ -740,6 +756,7 @@ namespace InventoryOverlay {
             }
             Out.push_back(std::move(*Place));
         }
+        Out.push_back(Source{L"Gold", CarriedGold.value_or(0), CarriedGold.has_value()});
         for (Source& Place : Out) {
             std::sort(Place.Top.begin(), Place.Top.end(), [](const Entry& A, const Entry& B) { return A.Value > B.Value; });
         }

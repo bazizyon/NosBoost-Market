@@ -22,6 +22,7 @@ namespace InventoryOverlay {
         std::vector<Entry> Top;
     };
     std::vector<Source> Totals();
+    void OnRawPacket(const char* Packet, bool IsSend);
 
     void ShowBreakdown(const Source& Of);
 }
