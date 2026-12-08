@@ -14,18 +14,19 @@
 #include <cstring>
 #include <utility>
 #include <string>
+#include "TNTHintWidget.h"
 
 namespace HoverHint {
     namespace {
         using Memory::Read;
 
         constexpr char HintClass[] = "TNTHintWidget";
-        constexpr size_t HintSourceIcon = 0x90;
-        constexpr size_t IconImage = 0xB0;
-        constexpr size_t ImageRecord = 0x08;
-        constexpr size_t HintLineCount = 0x72;
-        constexpr size_t HintLines = 0x8C;
-        constexpr size_t LineStride = 0x10;
+        constexpr size_t HintSourceIcon = offsetof(TNTHintWidget, sourceIcon);
+        constexpr size_t IconImage = offsetof(TNTIconWidget, image);
+        constexpr size_t ImageRecord = offsetof(IconProperties, itemProperties);
+        constexpr size_t HintLineCount = offsetof(TNTHintWidget, lineCount);
+        constexpr size_t HintLines = offsetof(TNTHintWidget, textDatas);
+        constexpr size_t LineStride = sizeof(TextData);
         constexpr uint16_t MaxLines = 64;
         constexpr int16_t LineHeight = 16;
         constexpr wchar_t LineText[] = L"Ctrl+Shift+F: search in NosBazaar";

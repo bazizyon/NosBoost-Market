@@ -22,6 +22,17 @@
 #include <optional>
 #include <cstring>
 #include <string>
+#include "TNTCharacterInventoryInfoWidget.h"
+#include "TNTRaidInventoryInfoWidget.h"
+#include "TNTRiderInventoryInfoWidget.h"
+#include "TNTCardInventoryInfoWidget.h"
+#include "TNTCostumeInventoryInfoWidget.h"
+#include "TNTWareHouse.h"
+#include "TNTNewCharacterStandardInfoWidget.h"
+#include "NosShownPet.h"
+#include "NosItemEntry.h"
+#include "GameClass.h"
+#include "TNTHintWidget.h"
 
 namespace InventoryOverlay {
     namespace {
@@ -41,32 +52,33 @@ namespace InventoryOverlay {
 
         constexpr int16_t ButtonSize = 22, ButtonX = 92, ButtonY = 5;
         constexpr PanelSpec Specs[] = {
-            {"TNTCharacterInventoryInfoWidget", 0x108, 60, 0x240, true, 0x238, 32, 150, 490, L"Most valuable in this tab"},
-            {"TNTRaidInventoryInfoWidget", 0xD0, 28, 0x144, false, 0, 150, 297 - 6, 11, L"Most valuable in the raid inventory"},
-            {"TNTRiderInventoryInfoWidget", 0, 0, 0x124, false, 0, 100, 203, 11, L"Most valuable in the mount inventory"},
-            {"TNTCardInventoryInfoWidget", 0, 0, 0x124, false, 0, 100, 203, 11, L"Most valuable in the card inventory"},
-            {"TNTCostumeInventoryInfoWidget", 0, 0, 0x120, false, 0, 100, 203, 11, L"Most valuable in the costume inventory"},
-            {"TNTWareHouse", 0, 0, 0x2C4, false, 0, 250, 367, 11, L"Most valuable in the storage"},
-            {"TNTNewCharacterStandardInfoWidget", 0, 0, 0, false, 0, 380, 540, 11, L"Most valuable on the character, partners and pets"},
+            {TNTCharacterInventoryInfoWidget::ClassName, offsetof(TNTCharacterInventoryInfoWidget, slots), 60, offsetof(TNTCharacterInventoryInfoWidget, lists), true, offsetof(TNTCharacterInventoryInfoWidget, tab), 32, 150, 490, L"Most valuable in this tab"},
+            {TNTRaidInventoryInfoWidget::ClassName, offsetof(TNTRaidInventoryInfoWidget, slots), 28, offsetof(TNTRaidInventoryInfoWidget, list), false, 0, 150, 297 - 6, 11, L"Most valuable in the raid inventory"},
+            {TNTRiderInventoryInfoWidget::ClassName, 0, 0, offsetof(TNTRiderInventoryInfoWidget, list), false, 0, 100, 203, 11, L"Most valuable in the mount inventory"},
+            {TNTCardInventoryInfoWidget::ClassName, 0, 0, offsetof(TNTCardInventoryInfoWidget, list), false, 0, 100, 203, 11, L"Most valuable in the card inventory"},
+            {TNTCostumeInventoryInfoWidget::ClassName, 0, 0, offsetof(TNTCostumeInventoryInfoWidget, list), false, 0, 100, 203, 11, L"Most valuable in the costume inventory"},
+            {TNTWareHouse::ClassName, 0, 0, offsetof(TNTWareHouse, list), false, 0, 250, 367, 11, L"Most valuable in the storage"},
+            {TNTNewCharacterStandardInfoWidget::ClassName, 0, 0, 0, false, 0, 380, 540, 11, L"Most valuable on the character, partners and pets"},
         };
         constexpr size_t ProfilePanel = 6;
 
-        constexpr size_t PortraitButtons = 0x1B0;
+        constexpr size_t PortraitButtons = offsetof(TNTNewCharacterStandardInfoWidget, portraitButtons);
         constexpr size_t PartnerCount = 12, PetCount = 10;
-        constexpr size_t ShownPets = 0x76C, ShownPetSize = 0xBC, ShownPetMonster = 0x04, ShownPetId = 0x08;
+        constexpr size_t ShownPets = offsetof(TNTNewCharacterStandardInfoWidget, shownPets), ShownPetSize = sizeof(NosShownPet),
+            ShownPetMonster = offsetof(NosShownPet, monster), ShownPetId = offsetof(NosShownPet, id);
         constexpr size_t MainPanel = 0;
         constexpr int EquipmentTab = 0;
 
-        constexpr size_t ItemDefinition = 0x08;
-        constexpr size_t ItemAmount = 0x20;
-        constexpr size_t ItemKind = 0x1C;
-        constexpr size_t ItemFlags = 0x3C;
+        constexpr size_t ItemDefinition = offsetof(NosItemEntry, definition);
+        constexpr size_t ItemAmount = offsetof(NosItemEntry, amount);
+        constexpr size_t ItemKind = offsetof(NosItemEntry, inventoryType);
+        constexpr size_t ItemFlags = offsetof(NosItemEntry, flags);
         constexpr uint8_t LimitedFlag = 0x01;
         constexpr uint8_t EquipmentKind = 0;
         constexpr uint32_t MaxAmount = 9999;
-        constexpr size_t DefinitionVnum = 0x30;
+        constexpr size_t DefinitionVnum = offsetof(NosItemDefinition, vnum);
 
-        constexpr ptrdiff_t VmtClassName = -0x2C;
+        constexpr ptrdiff_t VmtClassName = GameClass::VmtClassName;
         constexpr int GoldVnum = 1046;
         constexpr int16_t TextNudge = -1;
 
@@ -134,7 +146,7 @@ namespace InventoryOverlay {
         static_assert(sizeof(SetLineCountPattern) == sizeof(SetLineCountMask) - 1);
         static_assert(sizeof(SetLineTextPattern) == sizeof(SetLineTextMask) - 1);
         uintptr_t SetLineCountFn = 0, SetLineTextFn = 0;
-        constexpr size_t HintFollowsSource = 0x98;
+        constexpr size_t HintFollowsSource = offsetof(TNTHintWidget, followsSource);
 
         TEWLabels* TopHint = nullptr;
         TLBSWidget* TopRoot = nullptr;
@@ -279,15 +291,14 @@ namespace InventoryOverlay {
         TNTIconWidget* CreateIcon(TLBSWidget* Parent, const int16_t X, const int16_t Y, const int16_t Size, const int16_t ImageId) {
             TNTIconWidget* Icon = Widget::Create<TNTIconWidget>(Host);
             if (!Icon) return nullptr;
-            auto* Raw = reinterpret_cast<uint8_t*>(Icon);
             Icon->keepTransparency = false;
             Icon->resized = true;
-            *reinterpret_cast<float*>(Raw + 0x90) = 1.0f;
-            Raw[0xAB] = 1;
-            Raw[0xAC] = 1;
-            Raw[0xAE] = 10;
-            Raw[0xD2] = 1;
-            Raw[0xD3] = 1;
+            Icon->scale = 1.0f;
+            Icon->animate = true;
+            Icon->ownIcon = 1;
+            Icon->frameDelay = 10;
+            Icon->unknownD2 = 1;
+            Icon->drawsAlone = 1;
             Icon->isInteractable = false;
             Icon->image->imageID = ImageId;
             Icon->image->type = 3;

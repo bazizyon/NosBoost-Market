@@ -1,4 +1,14 @@
 #define NOMINMAX
+#include "TNTHintWidget.h"
+#include "TNTCharacterInventoryInfoWidget.h"
+#include "TNTRaidInventoryInfoWidget.h"
+#include "TNTRiderInventoryInfoWidget.h"
+#include "TNTCardInventoryInfoWidget.h"
+#include "TNTCostumeInventoryInfoWidget.h"
+#include "TNTWareHouse.h"
+#include "TNTNewCharacterStandardInfoWidget.h"
+#include "TNTCItemDataList.h"
+#include "TNTItemList.h"
 #include <windows.h>
 
 #include "ModContract.h"
@@ -15,6 +25,7 @@
 #include "TNTConsignmentWidget.h"
 #include "TNTIconWidget.h"
 
+#include "WidgetKit.h"
 #include <filesystem>
 #include <iterator>
 
@@ -28,6 +39,16 @@ namespace {
         {TEWLabel::ClassName, TEWLabel::Version, TEWLabel::ExpectedSize},
         {TNTConsignmentWidget::ClassName, TNTConsignmentWidget::Version, TNTConsignmentWidget::ExpectedSize},
         {TNTIconWidget::ClassName, TNTIconWidget::Version, TNTIconWidget::ExpectedSize},
+        {TNTHintWidget::ClassName, TNTHintWidget::Version, TNTHintWidget::ExpectedSize},
+        {TNTCharacterInventoryInfoWidget::ClassName, TNTCharacterInventoryInfoWidget::Version, TNTCharacterInventoryInfoWidget::ExpectedSize},
+        {TNTRaidInventoryInfoWidget::ClassName, TNTRaidInventoryInfoWidget::Version, TNTRaidInventoryInfoWidget::ExpectedSize},
+        {TNTRiderInventoryInfoWidget::ClassName, TNTRiderInventoryInfoWidget::Version, TNTRiderInventoryInfoWidget::ExpectedSize},
+        {TNTCardInventoryInfoWidget::ClassName, TNTCardInventoryInfoWidget::Version, TNTCardInventoryInfoWidget::ExpectedSize},
+        {TNTCostumeInventoryInfoWidget::ClassName, TNTCostumeInventoryInfoWidget::Version, TNTCostumeInventoryInfoWidget::ExpectedSize},
+        {TNTWareHouse::ClassName, TNTWareHouse::Version, TNTWareHouse::ExpectedSize},
+        {TNTNewCharacterStandardInfoWidget::ClassName, TNTNewCharacterStandardInfoWidget::Version, TNTNewCharacterStandardInfoWidget::ExpectedSize},
+        {TNTCItemDataList::ClassName, TNTCItemDataList::Version, TNTCItemDataList::ExpectedSize},
+        {TNTItemList::ClassName, TNTItemList::Version, TNTItemList::ExpectedSize},
     };
 
     const ModHost* Host = nullptr;
@@ -73,6 +94,7 @@ extern "C" {
     }
 
     __declspec(dllexport) void ModShutdown() {
+        WidgetKit::Dropdown::CloseAll();
         CharacterValue::Shutdown();
         BazaarFilter::Shutdown();
         Host = nullptr;

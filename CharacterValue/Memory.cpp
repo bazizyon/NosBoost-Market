@@ -3,12 +3,13 @@
 
 #include "Memory.h"
 #include "TLBSWidget.h"
+#include "GameClass.h"
 
 namespace Memory {
     namespace {
-        constexpr ptrdiff_t VmtClassName = -0x2C;
-        constexpr ptrdiff_t VmtParent = -0x24;
-        constexpr ptrdiff_t VmtSelf = -0x4C;
+        constexpr ptrdiff_t VmtClassName = GameClass::VmtClassName;
+        constexpr ptrdiff_t VmtParent = GameClass::VmtParent;
+        constexpr ptrdiff_t VmtSelf = GameClass::VmtSelf;
         constexpr int MaxDepth = 16;
 
         bool VTableNamed(const uintptr_t VTable, const char* Name) {

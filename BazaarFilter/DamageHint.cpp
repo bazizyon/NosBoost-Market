@@ -8,11 +8,13 @@
 
 #include <algorithm>
 #include <cstring>
+#include "GameClass.h"
+#include "TNTHintWidget.h"
 
 namespace DamageHoverHint {
     namespace {
         constexpr char HintClass[] = "TNTHintWidget";
-        constexpr ptrdiff_t VmtClassName = -0x2C;
+        constexpr ptrdiff_t VmtClassName = GameClass::VmtClassName;
         constexpr uint8_t HintCreatePattern[] = {
             0x55, 0x8B, 0xEC, 0x83, 0xC4, 0xF4, 0x53, 0x56, 0x84, 0xD2, 0x74, 0x08, 0x83, 0xC4, 0xF0, 0xE8, 0, 0, 0, 0,
             0x88, 0x55, 0xFF, 0x8B, 0xD8, 0x33, 0xD2, 0x8B, 0xC3, 0xE8, 0, 0, 0, 0,
@@ -32,7 +34,7 @@ namespace DamageHoverHint {
         static_assert(sizeof(HintCreatePattern) == sizeof(HintCreateMask) - 1);
         static_assert(sizeof(SetLineCountPattern) == sizeof(SetLineCountMask) - 1);
         static_assert(sizeof(SetLineTextPattern) == sizeof(SetLineTextMask) - 1);
-        constexpr size_t HintFollowsSource = 0x98;
+        constexpr size_t HintFollowsSource = offsetof(TNTHintWidget, followsSource);
 
         constexpr int16_t LineHeight = 16;
         constexpr int16_t Padding = 8;

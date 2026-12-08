@@ -5,19 +5,22 @@
 #include <algorithm>
 #include <cstring>
 #include <unordered_map>
+#include "GameClass.h"
+#include "TNTCItemDataList.h"
 
 namespace ItemCatalog {
     namespace {
         constexpr char ListClassName[] = "TNTCItemDataList";
-        constexpr uint32_t VmtSelfPtr = 0x4C;
-        constexpr uint32_t VmtClassName = 0x2C;
-        constexpr uint32_t ListItems = 0x04;
-        constexpr uint32_t ListCount = 0x08;
-        constexpr uint32_t RecordVnum = 0x30;
-        constexpr uint32_t RecordName = 0x38;
-        constexpr uint32_t RecordIcon = 0x4A;
-        constexpr uint32_t RecordNoSale = 0x3D, RecordLimited = 0x59;
-        constexpr uint32_t RecordMountMark = 0x56, RecordInventory = 0x5C, RecordType = 0x5E, RecordSlot = 0x62;
+        constexpr uint32_t VmtSelfPtr = -GameClass::VmtSelf;
+        constexpr uint32_t VmtClassName = -GameClass::VmtClassName;
+        constexpr uint32_t ListItems = offsetof(TNTCItemDataList, list);
+        constexpr uint32_t ListCount = offsetof(TNTCItemDataList, count);
+        constexpr uint32_t RecordVnum = offsetof(NosItemDefinition, vnum);
+        constexpr uint32_t RecordName = offsetof(NosItemDefinition, name);
+        constexpr uint32_t RecordIcon = offsetof(NosItemDefinition, icon);
+        constexpr uint32_t RecordNoSale = offsetof(NosItemDefinition, noSale), RecordLimited = offsetof(NosItemDefinition, limited);
+        constexpr uint32_t RecordMountMark = offsetof(NosItemDefinition, mountMark), RecordInventory = offsetof(NosItemDefinition, inventory),
+            RecordType = offsetof(NosItemDefinition, equipSlot), RecordSlot = offsetof(NosItemDefinition, slot);
         constexpr int16_t MountMark = 1000;
         constexpr uint8_t MainInventory = 1, EquipmentInventory = 0;
         constexpr uint8_t SpecialType = 4, FashionType = 2, JewelType = 3;
