@@ -462,12 +462,18 @@ namespace {
         }
     }
 
+    void TickOpenDropdowns(const TickContext& Context) {
+        for (CategoryPanel& Panel : Panels) {
+            for (GroupSlot& Slot : Panel.Slots) {
+                for (WidgetKit::Dropdown* Each : {Slot.Type, Slot.Picker}) {
+                    if (Each && Each->IsOpen()) Each->Tick(Context);
+                }
+            }
+        }
+    }
+
     void TickPanel(CategoryPanel& Panel, const TickContext& Context) {
         ReadInputs(Panel);
-        for (int g = 0; g < static_cast<int>(Panel.Rules.Groups.size()) && g < MaxGroups; g++) {
-            if (Panel.Slots[g].Type) Panel.Slots[g].Type->Tick(Context);
-            if (Panel.Slots[g].Picker) Panel.Slots[g].Picker->Tick(Context);
-        }
     }
 
     TEWLabel* AddHeaderLabel(TLBSWidget* Parent, const int16_t Width, const uint8_t Alignment, const wchar_t* Text) {
@@ -502,7 +508,7 @@ namespace {
         }
 
         WidgetKit::Dropdown::Desc PickerDesc;
-        PickerDesc.Width = static_cast<int16_t>(ContentWidth - 17);
+        PickerDesc.Width = ContentWidth;
         PickerDesc.VisibleRows = 12;
         PickerDesc.Placeholder = L"+ Add attribute";
         PickerDesc.OnPick = &OnStatPicked;
@@ -514,7 +520,7 @@ namespace {
         }
 
         WidgetKit::Dropdown::Desc TypeDesc;
-        TypeDesc.Width = 70;
+        TypeDesc.Width = 87;
         TypeDesc.VisibleRows = 3;
         TypeDesc.Filterable = false;
         TypeDesc.OnPick = &OnTypePicked;
@@ -1114,15 +1120,14 @@ namespace {
         TNTIconWidget* Icon = Widget::Create<TNTIconWidget>(CachedHost);
         if (!Icon) return nullptr;
         // same values the game sets in its icon constructor 0x741710
-        auto* Raw = reinterpret_cast<uint8_t*>(Icon);
         Icon->keepTransparency = false;
         Icon->resized = true;
-        *reinterpret_cast<float*>(Raw + 0x90) = 1.0f;
-        Raw[0xAB] = 1;
-        Raw[0xAC] = 1;
-        Raw[0xAE] = 10;
-        Raw[0xD2] = 1;
-        Raw[0xD3] = 1;
+        Icon->scale = 1.0f;
+        Icon->animate = true;
+        Icon->ownIcon = 1;
+        Icon->frameDelay = 10;
+        Icon->unknownD2 = 1;
+        Icon->drawsAlone = 1;
         Icon->isInteractable = false;
         Icon->image->imageID = ImageId;
         Icon->image->type = 3;
@@ -1440,12 +1445,14 @@ namespace BazaarFilter {
         static WidgetKit::WindowRaiser Raiser;
         Raiser.Tick(Window, tickContext);
         if (!tickContext.isPlayerLoaded) {
+            WidgetKit::Dropdown::CloseAll();
             Show(Window, false);
             DamageHoverHint::Hide();
             return;
         }
 
         if (Root != AttachedRoot) {
+            WidgetKit::Dropdown::CloseAll();
             DamageHoverHint::Destroy(false);
             ForgetFilterControls();
             Window = nullptr;
@@ -1479,6 +1486,7 @@ namespace BazaarFilter {
         if (Bazaar) FindPriceRow();
         if (Bazaar) TickDamagePreview(tickContext);
         if (Bazaar) ShowPriceHint(tickContext);
+        TickOpenDropdowns(tickContext);
 
         if (!Window || !Bazaar) {
             CachedHost->ReportStatus(ModHealthLevel::Broken, !Window ? "Couldn't create the filter window."

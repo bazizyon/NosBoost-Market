@@ -27,7 +27,6 @@ namespace ItemEditor {
         constexpr uint16_t WindowWidth = 320;
         constexpr int16_t Pad = 14;
         constexpr int16_t ContentWidth = WindowWidth - 2 * Pad;
-        constexpr int16_t DropdownArrow = 17;
         constexpr int16_t TextNudge = -1;
 
         constexpr int16_t PageTop = WidgetKit::GameTabsBottom + 3;
@@ -568,7 +567,7 @@ namespace ItemEditor {
             WidgetKit::Dropdown::Desc Desc;
             Desc.X = Pad + 12 + CountWidth + 6;
             Desc.Y = static_cast<int16_t>(Section.Top + SectionAddOffset);
-            Desc.Width = static_cast<int16_t>(ContentWidth - 12 - CountWidth - 6 - DropdownArrow);
+            Desc.Width = static_cast<int16_t>(ContentWidth - 12 - CountWidth - 6);
             Desc.VisibleRows = 8;
             Desc.Placeholder = Section.Placeholder;
             Desc.ShowIcons = true;
@@ -837,7 +836,7 @@ namespace ItemEditor {
             WidgetKit::Dropdown::Desc MateDesc;
             MateDesc.X = Pad + FieldLabelWidth;
             MateDesc.Y = MateTop;
-            MateDesc.Width = ContentWidth - FieldLabelWidth - DropdownArrow;
+            MateDesc.Width = ContentWidth - FieldLabelWidth;
             MateDesc.VisibleRows = 8;
             MateDesc.Placeholder = L"None";
             MateDesc.Filterable = false;
@@ -851,7 +850,7 @@ namespace ItemEditor {
             WidgetKit::Dropdown::Desc PickerDesc;
             PickerDesc.X = Pad;
             PickerDesc.Y = PickerTop;
-            PickerDesc.Width = ContentWidth - DropdownArrow;
+            PickerDesc.Width = ContentWidth;
             PickerDesc.VisibleRows = 12;
             PickerDesc.Placeholder = L"Pick an item (type to search)";
             PickerDesc.ShowIcons = true;
@@ -928,10 +927,12 @@ namespace ItemEditor {
         static WidgetKit::WindowRaiser Raiser;
         Raiser.Tick(Window, Context);
         if (!Context.isPlayerLoaded) {
+            WidgetKit::Dropdown::CloseAll();
             Show(Window, false);
             return;
         }
         if (Root != AttachedRoot) {
+            WidgetKit::Dropdown::CloseAll();
             ForgetWindow();
             AttachedRoot = Root;
             BuildWindow(Root);
@@ -948,6 +949,14 @@ namespace ItemEditor {
             if (Open) Window->BubbleUp();
             if (PendingSelect) SelectItem(PendingSelect);
             PendingSelect = 0;
+        }
+        if (ActivePage != 1 || !Window->isVisible) {
+            for (WidgetKit::Dropdown* Each : {ItemPicker, MatePicker}) {
+                if (Each && Each->IsOpen()) Each->Tick(Context);
+            }
+            for (LinkSection& Section : Sections) {
+                if (Section.Picker && Section.Picker->IsOpen()) Section.Picker->Tick(Context);
+            }
         }
         if (!Window->isVisible) return;
 

@@ -455,6 +455,7 @@ namespace ValueRules {
 
     bool Counted(const int Vnum, const bool Limited) {
         if (!IsValued(Vnum)) return false;
+        if (Manual.count(Vnum) || Fixed.count(Vnum)) return true;
         const ItemCatalog::Item* Item = ItemCatalog::Find(Vnum);
         if (!Item) return true;
         using Kind = ItemCatalog::Item::Kind;
